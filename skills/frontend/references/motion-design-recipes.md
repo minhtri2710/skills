@@ -281,6 +281,9 @@ Give both paths `pathLength="100"` so the dash values are round.
   clip-path: inset(0 0 0 0);
   transition: clip-path 2s linear; /* the hold: time passing */
 }
+.hold {
+  transition: transform 160ms var(--ease-out);
+}
 .hold:active {
   transform: scale(0.97);
 }

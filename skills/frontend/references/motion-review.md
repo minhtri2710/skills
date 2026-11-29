@@ -52,7 +52,7 @@ Check each animation in scope against the standards:
    element scaling from its center (a centered dialog is correct);
 4. interruption: keyframes on anything triggered in quick succession or touched by a
    gesture; a gesture with no velocity on release; a hard stop at an edge;
-5. cost: properties outside the composite tier, `transition: all`, and dropped
+5. cost: properties outside the two composite tiers, `transition: all`, and dropped
    frames, with the cause named from the frame budget list. What only a recording
    on a device could confirm is marked as such;
 6. reduced motion and hover gating;
@@ -120,7 +120,7 @@ every section still goes. Reducing makes the same motion smaller, never differen
 | --- | --- |
 | Hover with scale, lift, or growing shadow | color or opacity only, 150ms or less |
 | Slide or scale entrance on a frequent surface | opacity only, 150ms |
-| Interface motion over 300ms, outside the documented exceptions | 200-250ms, same curve |
+| Interface motion of 300ms or more, outside the documented exceptions | 200-250ms, same curve |
 | Stagger over 80ms per item or 300ms in total | 30ms per item, or the group fades as one |
 | Endless loop (pulse, shimmer, glow) on a persistent element | runs once, or the static end state |
 

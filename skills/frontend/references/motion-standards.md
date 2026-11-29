@@ -51,11 +51,14 @@ physics come with the component.
 | Cost | Properties |
 | --- | --- |
 | Composite only | `transform`, `opacity` |
+| Composite in Chromium, may repaint in other engines | `filter`, `clip-path` |
 | Paint and composite | `box-shadow`, `border-radius`, `color`, `background-color` |
 | Layout, paint, and composite | `width`, `height`, `padding`, `margin`, `top`, `left`, `border-width` |
 
-- Animate `transform` and `opacity`. `clip-path` is also allowed; `height` only for
-  an accordion, measured in script rather than animated to `auto`.
+- Animate `transform` and `opacity`. `filter` and `clip-path` are also allowed;
+  measure them outside Chromium, and keep an animated `blur()` small (see Frame
+  budget). `height` is allowed only for an accordion, measured in script rather than
+  animated to `auto`.
 - Swap down a tier: `scale()` for a size change, `translate()` for a move,
   `opacity` and then `visibility: hidden` for a show or hide, `filter:
   drop-shadow()` for an animated shadow (measure it outside Chromium).
@@ -105,7 +108,7 @@ where the project has no tokens:
 | Toast | up to 400ms, `ease` allowed |
 | Marketing or explanatory | longer when the motion is the message |
 
-Interface motion stays under 300ms; the dialog, drawer, sheet, and toast rows are
+Interface motion stays below 300ms; the dialog, drawer, sheet, and toast rows are
 the only exceptions. A floating drawer that does not touch a screen edge takes
 about 200ms; the 500ms drawer curve suits a full-width sheet. An exit is no slower
 than its entrance. Timing is asymmetric where the user decides: the deliberate
@@ -167,7 +170,8 @@ design against the smaller. A layout pass on a complex page can take longer than
 several frames. When motion drops frames, check the causes in this order and name
 the one a fix addresses:
 
-1. a property outside the composite tier, `box-shadow` and `border-radius` included;
+1. a property outside the two composite tiers, `box-shadow` and `border-radius`
+   included, or `filter` or `clip-path` in an engine that repaints them;
 2. script-driven motion (`requestAnimationFrame`, layout animation) running while
    the page navigates, fetches, or hydrates: move it to CSS or the Web Animations
    API, which can run off the main thread;
