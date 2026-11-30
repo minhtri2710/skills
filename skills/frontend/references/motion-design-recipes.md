@@ -289,7 +289,29 @@ Give both paths `pathLength="100"` so the dash values are round.
 }
 ```
 
-Confirm in script when the fill's transition ends while the press is still held.
+The fill is display only. A reversed transition is shortened, so a press during the
+reset would finish the fill early, and under the keyboard rule there is no
+transition at all. Confirm from a timer instead:
+
+```js
+let timer;
+function start(event) {
+  if (event.button !== 0) return;
+  clearTimeout(timer);
+  timer = setTimeout(confirmAction, 2000); // every press needs the full two seconds
+}
+function cancel() {
+  clearTimeout(timer);
+}
+hold.addEventListener("pointerdown", start);
+for (const type of ["pointerup", "pointercancel", "pointerleave", "blur"]) {
+  hold.addEventListener(type, cancel);
+}
+// Keyboard activation (Enter or Space) fires click with detail 0: confirm in a plain step, no hold.
+hold.addEventListener("click", (event) => {
+  if (event.detail === 0) openConfirmStep();
+});
+```
 
 ## Drag to dismiss, Motion
 
@@ -331,7 +353,9 @@ const target = nearestSnapPoint(position + restingOffset(releaseVelocity));
 
 Track position with timestamps over the last few `pointermove` events to get the
 release velocity, call `setPointerCapture` on `pointerdown`, and ignore further
-pointers while one is down.
+pointers while one is down. On `pointercancel` or an unexpected `lostpointercapture`,
+clear the tracked pointer and drag state and return to a valid position without the
+release logic; otherwise the next gesture is ignored.
 
 ## A crossfade that shows two objects
 

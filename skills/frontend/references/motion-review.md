@@ -107,7 +107,8 @@ Decide each animation with the first rule that applies:
    in-app route changes: delete;
 3. on data the user reads or acts on: delete, unless it shows a value changing in
    response to the user;
-4. no named purpose: keep only on a rare or once moment, otherwise delete;
+4. no purpose from the standards' list, where delight counts only on a rare or once
+   moment: delete;
 5. seen tens of times a day: reduce;
 6. over the duration table, or a slide or scale where a fade carries the same
    meaning: reduce;
@@ -127,7 +128,10 @@ every section still goes. Reducing makes the same motion smaller, never differen
 When reducing would leave the motion too small to carry its purpose, delete it.
 
 When the user asked for removal, apply the verdicts by subtracting only: never add
-motion or retune a curve that stays; list badly built motion that stays for
+motion or retune a curve that stays. A reduce is applied only by removing what the
+animation already has, such as dropping the transform from a slide that also fades
+or shortening a duration; a reduce that would add a property, such as a fade where
+the animation had none, is applied as a delete; list badly built motion that stays for
 `motion-design` instead. Before each deletion, check what depends on it:
 
 - a start state such as `opacity: 0` in an initial prop, a reveal class, or the first

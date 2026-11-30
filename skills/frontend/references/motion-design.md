@@ -88,7 +88,10 @@ fault:
   grabbed. No easing, spring, or transition: turn off any transition during the drag.
   Capture the pointer, ignore extra touches after the first, and wait for about 10px
   of movement before committing to an axis. Write the position to a motion value or
-  directly to `transform`, never to state.
+  directly to `transform`, never to state. A `pointercancel`, which the browser
+  sends when it takes the gesture over for scrolling, or an unexpected
+  `lostpointercapture` ends the drag without the release rules below: clear the
+  tracked pointer and the drag state, and return the element to a valid position.
 - Past an edge, the element follows with increasing resistance instead of stopping.
 - When the pointer lifts, a spring seeded with the release velocity finishes the
   motion. Dismiss when the distance passes 40 to 50 percent of the travel or the
@@ -100,7 +103,10 @@ fault:
   they stay in step when the user reverses.
 - An element dismisses along the axis it entered on.
 - A press-and-hold fills with `linear` timing and snaps back with a fast ease-out
-  when released early.
+  when released early. The fill only shows progress: a timer that restarts in full on
+  every press and is cancelled on release, cancel, or focus loss decides the
+  confirmation, never an animation event. Keyboard activation gets an equivalent
+  confirmation with no hold.
 - Under reduced motion, following the finger stays; the fling, the bounce, and any
   decoration around the gesture go.
 

@@ -21,9 +21,9 @@ out of habit.
 | The page zooms into a focused field and stays zoomed | iOS zooms into fields whose text is under 16px | `font-size: 16px` or more on `input`, `textarea`, `select`, at least under `(pointer: coarse)` |
 | Taps feel late | A double-tap wait, and feedback that fires on release | `touch-action: manipulation` on buttons, links, and controls; feedback on `:active` or `pointerdown`, 100-160ms ease-out |
 | Pulling past the top refreshes the page or bounces the whole app | Overscroll chains to the page | `overscroll-behavior: none` on `html, body` in an app; `overscroll-behavior: contain` on inner scroll areas. Never a `touchmove` handler calling `preventDefault()` |
-| Content stops short of the notch and home indicator, or sits under them | The page is letterboxed into the safe area, or extended without padding | `viewport-fit=cover` in the viewport meta, then `env(safe-area-inset-*)` padding, with a `0px` fallback, on fixed headers, bottom bars, toasts, and sheets |
+| Content stops short of the notch and home indicator, or sits under them | The page is letterboxed into the safe area, or extended without padding | Add `viewport-fit=cover` to the viewport meta only together with `env(safe-area-inset-*)` padding, with a `0px` fallback, on every region that reaches an unsafe edge: inline padding on the page's content container, which in landscape keeps in-flow navigation clear of the cutout, and separate insets on fixed or portaled headers, bottom bars, toasts, and sheets. Without that padding, leave `viewport-fit` at its default |
 | A long press selects a button's label or opens a callout | Control text is selectable | `user-select: none`, `-webkit-user-select: none`, and `-webkit-touch-callout: none` on controls only; content text stays selectable |
-| A carousel or drag surface fights the page scroll | The browser cannot tell which axis the element owns | `touch-action` names what the browser keeps: `pan-y` on a horizontal carousel, `pan-x` on a vertical drag handle, `none` only on a surface that handles every axis. For a native scroll carousel, use `scroll-snap-type` and no gesture code |
+| A carousel or drag surface fights the page scroll | The browser cannot tell which axis the element owns | `touch-action` names what the browser keeps: `pan-y pinch-zoom` on a custom horizontal carousel, `pan-x pinch-zoom` on a vertical drag handle, so a pinch that starts on the control still zooms. `none` only on a surface that must handle every axis and cannot keep native pinch zoom. For a native scroll carousel, let the browser handle both axes: `scroll-snap-type` and no gesture code |
 | The status bar color clashes in one color scheme | A single `theme-color` | One `theme-color` meta per `prefers-color-scheme`, matching the top of the page, plus `<meta name="color-scheme" content="light dark">`; an installed app's manifest uses the same colors |
 
 On fields, also set the keyboard: `inputmode="numeric"` for codes,
@@ -39,7 +39,7 @@ invisible pseudo-element rather than the layout.
 For a new interface meant for phones, before the first component:
 
 ```html
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a0a0a" />
 <meta name="color-scheme" content="light dark" />
@@ -59,7 +59,8 @@ button, [role="button"] { user-select: none; -webkit-user-select: none; }
 }
 ```
 
-Replace the two `theme-color` values with the colors at the top of the page.
+Replace the two `theme-color` values with the colors at the top of the page. Add
+`viewport-fit=cover` only with the safe-area padding in the table above.
 `interactive-widget=resizes-content` makes the on-screen keyboard shrink the layout
 on Android Chrome, so `100dvh` layouts and bottom-pinned fields follow it.
 
