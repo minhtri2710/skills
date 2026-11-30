@@ -28,7 +28,7 @@ A skill with branches covers a few related tasks; [Branches](#branches) lists th
 | Skill | Use it to |
 | --- | --- |
 | [`diagnosis`](skills/diagnosis/SKILL.md) | Find what a running system does wrong: reproduce a hard bug, fix a measured bottleneck, or add telemetry that answers on-call questions. |
-| [`frontend`](skills/frontend/SKILL.md) | Build a UI change and verify it in the rendered result, or review an existing UI with extreme but admissible data. |
+| [`frontend`](skills/frontend/SKILL.md) | Build a UI change or its motion and verify it in the rendered result, review the motion a UI already has, or review an existing UI with extreme but admissible data. |
 | [`human-step-wizard`](skills/human-step-wizard/SKILL.md) | Generate a resumable Bash wizard for steps only a person can perform. |
 | [`migration`](skills/migration/SKILL.md) | Port code to another language, runtime, or framework while preserving what callers can observe, or check a framework or library API against official sources for the installed version. |
 | [`/untangle-codebase`](skills/untangle-codebase/SKILL.md) | Restructure code so a requirement change lands in one place without changing behavior. |
@@ -78,6 +78,8 @@ Each branch has its own file; its skill's `SKILL.md` chooses among them.
 | `diagnosis` | [`performance-verification`](skills/diagnosis/references/performance-verification.md) | Measure a bottleneck and keep a fix only if its improvement exceeds the noise. |
 | `diagnosis` | [`telemetry-questions-first`](skills/diagnosis/references/telemetry-questions-first.md) | Add logs, metrics, and traces that answer specific on-call questions. |
 | `frontend` | [`frontend-design`](skills/frontend/references/frontend-design.md) | Build a UI change and verify its layout, states, and interactions in the rendered result. |
+| `frontend` | [`motion-design`](skills/frontend/references/motion-design.md) | Build web motion and gestures that pass a frequency and purpose gate, with shared timing values. |
+| `frontend` | [`motion-review`](skills/frontend/references/motion-review.md) | Report motion that is built wrong, missing, or unneeded, and remove motion on request. |
 | `frontend` | [`worst-case-data-review`](skills/frontend/references/worst-case-data-review.md) | Review an existing UI with extreme but admissible data and report what breaks. |
 | `migration` | [`behavior-preserving-port`](skills/migration/references/behavior-preserving-port.md) | Move code to another language, runtime, or framework while preserving what callers can observe. |
 | `migration` | [`source-grounded-implementation`](skills/migration/references/source-grounded-implementation.md) | Check a framework or library API against official sources for the installed version. |

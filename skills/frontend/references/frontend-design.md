@@ -28,7 +28,10 @@ Prioritize usable structure before decoration:
 - use domain content and established assets instead of generic card grids, gradients, glass, blobs, oversized marketing headings, cream or off-white backgrounds, italic accent words in headlines, numbered "01/02/03" section labels, monospace labels, or pill-shaped buttons, unless the repository's design language already uses them
 - follow the repository's design language on motion; where it is silent on motion
   or there is none, animate only in response to what the user just did; honor the
-  reduced-motion preference in every case
+  reduced-motion preference in every case. Motion the change builds also follows
+  the `motion-design` branch
+- for a surface used in a phone browser or installed as a web app, apply
+  [`mobile-web.md`](mobile-web.md)
 
 Inspect the rendered result at the representative viewports required by the change
 and exercise the primary affected workflow. Render the data-driven text and
