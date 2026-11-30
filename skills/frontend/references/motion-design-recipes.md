@@ -297,9 +297,11 @@ look further along than the hold is. A timer decides:
 ```js
 let timer;
 let pointer = null;
+let box;
 function start(event) {
   if (event.button !== 0 || pointer !== null) return;
   pointer = event.pointerId;
+  box = hold.getBoundingClientRect(); // before the press scale shrinks it
   hold.dataset.holding = "";
   timer = setTimeout(() => {
     cancel();
@@ -312,10 +314,10 @@ function cancel(event) {
   pointer = null;
   delete hold.dataset.holding;
 }
-// Touch captures the pointer implicitly and sends no pointerleave, so test the coordinates.
+// Touch captures the pointer implicitly and sends no pointerleave, so test the coordinates
+// against the area where the press began, not the scaled button.
 function moved(event) {
   if (event.pointerId !== pointer) return;
-  const box = hold.getBoundingClientRect();
   const inside = event.clientX >= box.left && event.clientX <= box.right &&
     event.clientY >= box.top && event.clientY <= box.bottom;
   if (!inside) cancel(event);
