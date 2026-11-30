@@ -277,34 +277,52 @@ Give both paths `pathLength="100"` so the dash values are round.
   clip-path: inset(0 100% 0 0);
   transition: clip-path 200ms var(--ease-out); /* early release: fast */
 }
-.hold:active .fill {
+.hold[data-holding] .fill {
   clip-path: inset(0 0 0 0);
   transition: clip-path 2s linear; /* the hold: time passing */
 }
 .hold {
   transition: transform 160ms var(--ease-out);
 }
-.hold:active {
+.hold[data-holding] {
   transform: scale(0.97);
 }
 ```
 
-The fill is display only. A reversed transition is shortened, so a press during the
-reset would finish the fill early, and under the keyboard rule there is no
-transition at all. Confirm from a timer instead:
+The fill is driven by `data-holding`, not `:active`, so only a pointer hold animates
+it; a held Space key matches `:active` and would otherwise start the fill. The fill
+is display only: a reversed transition is shortened, so after a quick re-press it can
+look further along than the hold is. A timer decides:
 
 ```js
 let timer;
+let pointer = null;
 function start(event) {
-  if (event.button !== 0) return;
-  clearTimeout(timer);
-  timer = setTimeout(confirmAction, 2000); // every press needs the full two seconds
+  if (event.button !== 0 || pointer !== null) return;
+  pointer = event.pointerId;
+  hold.dataset.holding = "";
+  timer = setTimeout(() => {
+    cancel();
+    confirmAction();
+  }, 2000); // every press needs the full two seconds
 }
-function cancel() {
+function cancel(event) {
+  if (event?.pointerId !== undefined && event.pointerId !== pointer) return;
   clearTimeout(timer);
+  pointer = null;
+  delete hold.dataset.holding;
+}
+// Touch captures the pointer implicitly and sends no pointerleave, so test the coordinates.
+function moved(event) {
+  if (event.pointerId !== pointer) return;
+  const box = hold.getBoundingClientRect();
+  const inside = event.clientX >= box.left && event.clientX <= box.right &&
+    event.clientY >= box.top && event.clientY <= box.bottom;
+  if (!inside) cancel(event);
 }
 hold.addEventListener("pointerdown", start);
-for (const type of ["pointerup", "pointercancel", "pointerleave", "blur"]) {
+hold.addEventListener("pointermove", moved);
+for (const type of ["pointerup", "pointercancel", "pointerleave", "lostpointercapture", "blur"]) {
   hold.addEventListener(type, cancel);
 }
 // Keyboard activation (Enter or Space) fires click with detail 0: confirm in a plain step, no hold.

@@ -104,9 +104,12 @@ fault:
 - An element dismisses along the axis it entered on.
 - A press-and-hold fills with `linear` timing and snaps back with a fast ease-out
   when released early. The fill only shows progress: a timer that restarts in full on
-  every press and is cancelled on release, cancel, or focus loss decides the
-  confirmation, never an animation event. Keyboard activation gets an equivalent
-  confirmation with no hold.
+  every press decides the confirmation, never an animation event. The timer belongs
+  to the pointer that started it and is cancelled on its release or cancel, on focus
+  loss, and when that pointer's coordinates leave the control (touch sends no
+  `pointerleave` while it holds capture). The fill follows the same pointer state,
+  not `:active`, so a keyboard press does not animate it; keyboard activation gets an
+  equivalent confirmation with no hold.
 - Under reduced motion, following the finger stays; the fling, the bounce, and any
   decoration around the gesture go.
 
