@@ -21,11 +21,7 @@ request or event log; a minimal harness around one code path; a property or fuzz
 loop for "sometimes wrong"; `git bisect run` between a known-good and known-bad
 state; a differential run of two versions or configs. When only a human can
 trigger it, drive the human with [scripts/hitl-loop.sh](../scripts/hitl-loop.sh) so
-the loop stays structured; its header says how to use it. When the bug shows only on
-an operating system you do not have, open a draft PR whose CI job runs there (for
-example `windows-latest`), loop the trigger the same number of times on the product
-line and on the candidate fix, and record each worker's exit code and stderr; close
-the PR and delete its branch once the diagnosis is done.
+the loop stays structured; its header says how to use it.
 
 Tighten it: faster (narrow scope, skip unrelated setup), sharper (assert the exact
 symptom, not "did not crash"), deterministic (pin time, seed randomness, isolate
@@ -44,6 +40,14 @@ with its redacted output, that is:
 If no loop can be built, stop and say so: list what you tried and ask for access to
 the reproducing environment, a redacted captured artifact, or permission for
 temporary instrumentation. Hypotheses wait for the loop.
+
+When the bug shows only on an operating system you do not have, one form of that
+access is a CI job on that system (for example `windows-latest`) run from a draft
+PR. Ask the user first: it pushes a branch, opens a PR, and later deletes that
+branch. Each run loops the trigger a set number of times and records every worker's
+exit code and stderr. Such a loop is slow and runs through the forge, so it meets
+the rules above except "fast" and "agent-runnable"; state that it is the loop in
+use. When the diagnosis ends, close the PR and delete its branch.
 
 ## 2. Reproduce and minimise
 
@@ -75,7 +79,9 @@ Trust a red that rests on a change to source or a fixture (a revert of the fix,
 an edited input) only after a comparison with the untouched state shows the
 change took effect; a change that did not take effect gives a red or a green
 that proves nothing. When no seam can exercise the real pattern, record that as
-a finding: the architecture prevents locking this bug down.
+a finding: the architecture prevents locking this bug down. With a CI loop on
+another operating system, run it the same number of times on the product line and
+on the fix, and compare the two.
 
 A fix covers the whole resource, not the one path the symptom came through: when it
 changes how one side reads or writes a pipe, a file descriptor, a file, or a lock,
