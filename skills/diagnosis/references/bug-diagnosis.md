@@ -21,7 +21,11 @@ request or event log; a minimal harness around one code path; a property or fuzz
 loop for "sometimes wrong"; `git bisect run` between a known-good and known-bad
 state; a differential run of two versions or configs. When only a human can
 trigger it, drive the human with [scripts/hitl-loop.sh](../scripts/hitl-loop.sh) so
-the loop stays structured; its header says how to use it.
+the loop stays structured; its header says how to use it. When the bug shows only on
+an operating system you do not have, open a draft PR whose CI job runs there (for
+example `windows-latest`), loop the trigger the same number of times on the product
+line and on the candidate fix, and record each worker's exit code and stderr; close
+the PR and delete its branch once the diagnosis is done.
 
 Tighten it: faster (narrow scope, skip unrelated setup), sharper (assert the exact
 symptom, not "did not crash"), deterministic (pin time, seed randomness, isolate
@@ -73,9 +77,24 @@ change took effect; a change that did not take effect gives a red or a green
 that proves nothing. When no seam can exercise the real pattern, record that as
 a finding: the architecture prevents locking this bug down.
 
+A fix covers the whole resource, not the one path the symptom came through: when it
+changes how one side reads or writes a pipe, a file descriptor, a file, or a lock,
+check every other reader and writer of that resource. A fix that moved a process
+reaper's read onto a file descriptor and left the writing side unchecked is half a
+fix.
+
+A fix keeps every case the product line handles today. Failing closed is right for
+a case nobody handled; refusing one that works on the product line is a regression.
+A fix that refused every command when the home directory was read-only, where the
+product line ran them, was the wrong shape: put the state where it belongs (a
+runtime directory) instead of refusing.
+
 ## 6. Close
 
 - The original loop no longer reproduces.
 - The regression test passes, or the missing seam is reported.
 - `grep` finds no debug prefix; throwaway harnesses are deleted.
-- The confirmed hypothesis is stated in the report or commit message.
+- The confirmed hypothesis is stated in the report or commit message. A cause or
+  mechanism no check confirmed is written there as a hypothesis, never as fact: a
+  commit body that said "Bun children die with their Bun parent" when nothing had
+  tested it stated a guess as a fact.

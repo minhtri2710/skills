@@ -60,6 +60,13 @@ where the harness can take one.
   the change creates, write the before half as not runnable there, with why.
 - A check that was not run is written as not run; call nothing passing from
   expectation.
+- Where one run chains several checks (typecheck, UI tests, lint), quote each
+  step's exit code from the run's log. A result the quoted log has no line for,
+  such as "typecheck 0" from a log with no typecheck step, is not observed.
+- A statement about how the code, a dependency, or the platform behaves that no
+  check here or cited source shows is written as an assumption, never as fact.
+  "Child processes die with their parent", written with nothing testing it, is
+  an assumption.
 - The body is published, so redact every secret and private value from quoted
   output and captures before pasting.
 
