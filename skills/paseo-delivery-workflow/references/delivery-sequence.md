@@ -233,7 +233,9 @@ merge of its own, its exit status written to the record (a forge accepting the m
 no proof), or is a stacked head meeting its proof (below);
 otherwise it merges the product line into the branch (a figure measured before the
 merge: step 5), never rebasing a pushed branch, and the new head is reviewed again
-unless its tree equals the reviewed head's. Where CI cannot run for a recorded reason,
+unless its tree equals the reviewed head's. This step alone decides whether a head must
+take the product line: a Reviewer judges the head it is given and never fails it only
+for lacking the product line's current head. Where CI cannot run for a recorded reason,
 a Human condition in `grants.md` that names its
 replacement checks and its removal condition stands in for green CI, and the record,
 the `closed-out` event, and any `dangerous` request for the merge name the CI state.
