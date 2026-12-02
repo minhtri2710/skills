@@ -35,10 +35,13 @@ Supervisor's OK adds X to the `dangerous` or `blocked` events, never to this lis
   that neither resumes nor restaffs, or its own denied command that the delivery cannot go
   on without (Every agent);
 - `ci`: CI on a pushed head failed or did not start within its bounded wait (its run
-  looked up by the head's full 40-character SHA, `gh run list --commit <sha>`: an
-  abbreviated SHA matches no run), blocking a merge that no condition in `grants.md`
-  already accounts for, or CI on a merged head failed; a CI state a `grants.md` condition
-  already accounts for goes in the record and the `closed-out` event instead;
+  found in the check runs on the head's full 40-character SHA,
+  `gh api repos/<owner>/<repo>/commits/<sha>/check-runs` with the run ID inside each
+  `details_url`: an abbreviated SHA matches nothing, and `gh run list --commit <sha>`
+  or the runs API's `head_sha` filter can list no run for a run that exists), blocking a
+  merge that no condition in `grants.md` already accounts for, or CI on a merged head
+  failed; a CI state a `grants.md` condition already accounts for goes in the record and
+  the `closed-out` event instead;
 - `collision`: a container, process, port, or host resource the agent did not start and may
   not signal (another project's, or an orphan of an earlier run);
 - `incident`: a deviation, self-reported by an agent or found, that is a secret exposure, a
