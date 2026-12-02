@@ -39,10 +39,10 @@ Supervisor's OK adds X to the `dangerous` or `blocked` events, never to this lis
   `gh api --paginate repos/<owner>/<repo>/commits/<sha>/check-runs`, its ID inside the
   `details_url` of each check run whose `app.slug` is `github-actions`: an abbreviated
   SHA matches nothing, and `gh run list --commit <sha>` or the runs API's `head_sha`
-  filter can list no run for a run that exists), blocking a merge that no condition in
-  `grants.md` already accounts for, or CI on a merged head failed; a CI state a
-  `grants.md` condition already accounts for goes in the record and the `closed-out`
-  event instead;
+  filter can lag and list no run for a while after one exists, as seen during a GitHub
+  Actions incident), blocking a merge that no condition in `grants.md` already accounts
+  for, or CI on a merged head failed; a CI state a `grants.md` condition already accounts
+  for goes in the record and the `closed-out` event instead;
 - `collision`: a container, process, port, or host resource the agent did not start and may
   not signal (another project's, or an orphan of an earlier run);
 - `incident`: a deviation, self-reported by an agent or found, that is a secret exposure, a
