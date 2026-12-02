@@ -264,7 +264,11 @@ none, is barred by its grant and prompt only.
   bare call with nothing joined before or after it (examples: an appended `echo`, a `cd` in
   front, a pipe), since joined text can trip a guard the bare command passes, and then the
   denial or the result says nothing about the named command; the prompt that names such a
-  command says so.
+  command says so. A wait for another run to end is not a process check: it reads no
+  process list and is the one loop allowed, `while kill -0 <pid>; do sleep 20; done` on
+  that run's pid, never `pgrep -f` or another search of command lines, since the waiting
+  shell's own command line holds the text it searches for and one such wait matched
+  itself and never ended.
 - Avoid the known approval-dialog triggers: a shell glob or variable in a path, a `cd` out
   of your cwd, and a shell command naming a path inside another workspace outside your cwd.
   Use literal paths, or your runtime's file-read and glob tools, and name a literal path in

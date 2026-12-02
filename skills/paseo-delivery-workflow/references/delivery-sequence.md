@@ -222,22 +222,36 @@ Done when a `PASS` names the SHA it covers.
 
 ## 6. Merge
 
-The Lead pushes the delivery's branch, opens or updates its PR, and
-squash-merges it once a `PASS` names that PR's head or a head with the same tree, CI is
-green on that head where the project runs CI, where the merge is on the "Dangerous
-acts" list, that merge's answer, asked after the `PASS`, has arrived, and the head
-contains the product line's
-current head, shown by `git merge-base --is-ancestor <product line head> <PR head>`, read
-after a fetch right before each merge and again for every other open head after each
-merge of its own, its exit status written to the record (a forge accepting the merge is
-no proof), or is a stacked head meeting its proof (below);
-otherwise it merges the product line into the branch (a figure measured before the
-merge: step 5), never rebasing a pushed branch, and the new head is reviewed again
-unless its tree equals the reviewed head's. This step alone decides whether a head must
-take the product line: a Reviewer judges the head it is given and never fails it only
-for lacking the product line's current head. Where CI cannot run for a recorded reason,
-a Human condition in `grants.md` that names its
-replacement checks and its removal condition stands in for green CI, and the record,
+The Lead pushes the delivery's branch, opens or updates its PR, and squash-merges it
+once a `PASS` names that PR's head, CI is green on that head where the project runs CI,
+where the merge is on the "Dangerous acts" list, that merge's answer, asked after the
+`PASS`, has arrived, and the head needs no product-line merge: none of the PR's changed
+files (`git diff --no-renames --name-only <merge-base> <PR head>`) changed on the product
+line since the PR's merge base (`git diff --no-renames --name-only <merge-base> <product
+line head>`), so a renamed file counts under its old and its new path, and
+`git merge-tree --write-tree <product line head> <PR head>` reports no conflict, both
+read after a fetch right before each merge and again for every other open head after
+each merge of its own, their output written to the record (a forge accepting the merge
+is no proof). A head next in a stack that changes a file the head merged just before it
+changed always takes the product line, even when `merge-tree` is clean.
+
+When the head needs a product-line merge, the Lead merges the product line into the
+branch (a figure measured before the merge: step 5), never rebasing a pushed branch, and
+the new head is reviewed again: a `PASS` covers only the head it names. When the new
+head's tree equals the reviewed head's, the lanes carry under step 5's carry rule and
+that review may be short, confirming the equal tree and an unchanged own diff, but it is
+never skipped. This step alone decides whether a head must take the product line: a
+Reviewer judges the head it is given and never fails it only for lacking the product
+line's current head.
+
+A squash of a head that did not take the product line lands a tree no lane ran on: a
+change on the product line can break the PR's code in a file the PR did not touch (a
+function renamed there and still called here). Right after such a merge, the Lead runs
+the plan's fast lane on the product line's new head, its output written to the record;
+a failure there is an `incident` (Upward events), repaired in a delivery of its own.
+
+Where CI cannot run for a recorded reason, a Human condition in `grants.md` that names
+its replacement checks and its removal condition stands in for green CI, and the record,
 the `closed-out` event, and any `dangerous` request for the merge name the CI state.
 
 A branch holding more than one commit has its squash merge given its subject and body
@@ -257,12 +271,13 @@ dangerous act is reported with its answer, or as pending with the work it holds.
 
 ## 7. Close out
 
-Each delivery closes on its own: check that each merge it made in a stack
-squashed to a tree equal to its head's; archive each agent it created, an agent with a
-report file no earlier than when that file exists and its status shows no turn
-running (this sets the earliest moment only: in a worktree delivery its Engineer removes
-the worktree and snapshots before it is archived, as below), then the workspace it
-created; a child of theirs that must keep running is detached first, and the
+Each delivery closes on its own: check that each merge it made squashed to the tree
+`git merge-tree --write-tree` printed for it right before the merge (step 6), which is
+the head's own tree when the head took the product line; archive each agent it created,
+an agent with a report file no earlier than when that file exists and its status shows
+no turn running (this sets the earliest moment only: in a worktree delivery its
+Engineer removes the worktree and snapshots before it is archived, as below), then the
+workspace it created; a child of theirs that must keep running is detached first, and the
 workspace holding it stays with its worktree, recorded as still open. Remove its
 worktree and any leftover directory (in a worktree workspace, by its Engineer before
 that Engineer is archived, as step 1 says).
