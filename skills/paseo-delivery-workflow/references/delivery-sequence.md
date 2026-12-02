@@ -226,8 +226,9 @@ The Lead pushes the delivery's branch, opens or updates its PR, and squash-merge
 once a `PASS` names that PR's head, CI is green on that head where the project runs CI,
 where the merge is on the "Dangerous acts" list, that merge's answer, asked after the
 `PASS`, has arrived, and the head needs no product-line merge: none of the PR's changed
-files changed on the product line since the PR's merge base
-(`git diff --name-only <merge-base> <product line head>`), and
+files (`git diff --no-renames --name-only <merge-base> <PR head>`) changed on the product
+line since the PR's merge base (`git diff --no-renames --name-only <merge-base> <product
+line head>`), so a renamed file counts under its old and its new path, and
 `git merge-tree --write-tree <product line head> <PR head>` reports no conflict, both
 read after a fetch right before each merge and again for every other open head after
 each merge of its own, their output written to the record (a forge accepting the merge
@@ -270,9 +271,10 @@ dangerous act is reported with its answer, or as pending with the work it holds.
 
 ## 7. Close out
 
-Each delivery closes on its own: check that each merge it made in a stack
-squashed to a tree equal to its head's; archive each agent it created, an agent with a
-report file no earlier than when that file exists and its status shows no turn
+Each delivery closes on its own: check that each merge it made squashed to the tree
+`git merge-tree --write-tree` printed for it right before the merge (step 6), which is
+the head's own tree when the head took the product line; archive each agent it created,
+an agent with a report file no earlier than when that file exists and its status shows no turn
 running (this sets the earliest moment only: in a worktree delivery its Engineer removes
 the worktree and snapshots before it is archived, as below), then the workspace it
 created; a child of theirs that must keep running is detached first, and the
