@@ -225,13 +225,16 @@ Done when a `PASS` names the SHA it covers.
 The Lead pushes the delivery's branch, opens or updates its PR, and
 squash-merges it once a `PASS` names that PR's head or a head with the same tree, CI is
 green on that head where the project runs CI, where the merge is on the "Dangerous
-acts" list, that merge's answer, asked after the `PASS`, has arrived, and the head
-contains the product line's
-current head, shown by `git merge-base --is-ancestor <product line head> <PR head>`, read
-after a fetch right before each merge and again for every other open head after each
-merge of its own, its exit status written to the record (a forge accepting the merge is
-no proof), or is a stacked head meeting its proof (below);
-otherwise it merges the product line into the branch (a figure measured before the
+acts" list, that merge's answer, asked after the `PASS`, has arrived, and the head needs
+no product-line merge: none of the PR's changed files changed on the product line since
+the PR's merge base (`git diff --name-only <merge-base> <product line head>`), and
+`git merge-tree --write-tree <product line head> <PR head>` reports no conflict, both
+read after a fetch right before each merge and again for every other open head after
+each merge of its own, their output written to the record (a forge accepting the merge
+is no proof). A head next in a stack
+that changes a file the head merged just before it changed always takes the product
+line, even when `merge-tree` is clean. Otherwise it merges the product line into the
+branch (a figure measured before the
 merge: step 5), never rebasing a pushed branch, and the new head is reviewed again
 unless its tree equals the reviewed head's. This step alone decides whether a head must
 take the product line: a Reviewer judges the head it is given and never fails it only
