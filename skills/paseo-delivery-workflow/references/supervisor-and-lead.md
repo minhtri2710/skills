@@ -34,10 +34,11 @@ Supervisor's OK adds X to the `dangerous` or `blocked` events, never to this lis
 - `blocked`: a Reviewer's `BLOCKED`, a tool or profile its tier lacks, a staffed scope
   that neither resumes nor restaffs, or its own denied command that the delivery cannot go
   on without (Every agent);
-- `ci`: CI on a pushed head failed or did not start within its bounded wait, blocking a
-  merge that no condition in `grants.md` already accounts for, or CI on a merged head
-  failed; a CI state a `grants.md` condition already accounts for goes in the record and the
-  `closed-out` event instead;
+- `ci`: CI on a pushed head failed or did not start within its bounded wait (its run
+  looked up by the head's full 40-character SHA, `gh run list --commit <sha>`: an
+  abbreviated SHA matches no run), blocking a merge that no condition in `grants.md`
+  already accounts for, or CI on a merged head failed; a CI state a `grants.md` condition
+  already accounts for goes in the record and the `closed-out` event instead;
 - `collision`: a container, process, port, or host resource the agent did not start and may
   not signal (another project's, or an orphan of an earlier run);
 - `incident`: a deviation, self-reported by an agent or found, that is a secret exposure, a
