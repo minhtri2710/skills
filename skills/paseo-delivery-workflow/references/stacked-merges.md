@@ -12,7 +12,7 @@ reviewed again (step 6), a review that confirms the equal tree and the unchanged
 Before a merge that deletes its head branch, list the open PRs based on that branch
 (`gh pr list --base <branch>`) and retarget each to the product line
 (`gh pr edit <n> --base <product line>`). The forge closes a PR whose base branch is
-deleted; two stacked PRs closed that way could only be reopened as new PRs, without
-their review history. After a squash, the commits under a retargeted head are no longer
-ancestors of the product line, so that head takes the product line as above before its
-own merge.
+deleted, which ends its open review; reopening it needs the deleted base restored first.
+A retargeted head then merges by the proof above while the product line's tree still
+equals the tree of one of its ancestors, and otherwise takes the product line under
+step 6.
