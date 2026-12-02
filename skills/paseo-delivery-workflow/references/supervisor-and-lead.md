@@ -42,9 +42,9 @@ Supervisor's OK adds X to the `dangerous` or `blocked` events, never to this lis
   not signal (another project's, or an orphan of an earlier run);
 - `incident`: a deviation, self-reported by an agent or found, that is a secret exposure, a
   network call, an install, harm outside scratch, a hook workaround, any variant of a
-  denied command (Every agent), or a required squash trailer missing on the product
-  line (step 6); the record of one is checked against the log of the thing that
-  misbehaved, not only the output the agent captured;
+  denied command (Every agent), a required squash trailer missing on the product line,
+  or the fast lane failing on the product line right after a squash (both step 6); the
+  record of one is checked against the log of the thing that misbehaved, not only the output the agent captured;
 - `errored`: its previous turn died on an API or runtime error, sent first in its next turn;
 - `closed-out`: a delivery closed (step 7), with its start, first Engineer report, `PASS`,
   and merge times in UTC, its net test-line change (test lines before and after for an
