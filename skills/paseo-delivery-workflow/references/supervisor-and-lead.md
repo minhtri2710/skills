@@ -34,10 +34,15 @@ Supervisor's OK adds X to the `dangerous` or `blocked` events, never to this lis
 - `blocked`: a Reviewer's `BLOCKED`, a tool or profile its tier lacks, a staffed scope
   that neither resumes nor restaffs, or its own denied command that the delivery cannot go
   on without (Every agent);
-- `ci`: CI on a pushed head failed or did not start within its bounded wait, blocking a
-  merge that no condition in `grants.md` already accounts for, or CI on a merged head
-  failed; a CI state a `grants.md` condition already accounts for goes in the record and the
-  `closed-out` event instead;
+- `ci`: CI on a pushed head failed or did not start within its bounded wait (its run
+  found in the check runs on the head's full 40-character SHA,
+  `gh api --paginate repos/<owner>/<repo>/commits/<sha>/check-runs`, its ID inside the
+  `details_url` of each check run whose `app.slug` is `github-actions`: an abbreviated
+  SHA matches nothing, and `gh run list --commit <sha>` or the runs API's `head_sha`
+  filter can lag and list no run for a while after one exists, as seen during a GitHub
+  Actions incident), blocking a merge that no condition in `grants.md` already accounts
+  for, or CI on a merged head failed; a CI state a `grants.md` condition already accounts
+  for goes in the record and the `closed-out` event instead;
 - `collision`: a container, process, port, or host resource the agent did not start and may
   not signal (another project's, or an orphan of an earlier run);
 - `incident`: a deviation, self-reported by an agent or found, that is a secret exposure, a
