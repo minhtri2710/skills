@@ -19,6 +19,10 @@ answer that arrives too late or too vague.
 - Fields are allowlisted. No bodies, no auth headers, no secrets, no unredacted
   personal data; external calls log endpoint, status, latency, attempt count, and
   sanitized identifiers only.
+- A best-effort write (an event log, a metrics flush, a trace export) may skip a
+  failed record, but it reports the failure on stderr or in the log; it never ends
+  in an empty `catch`. An event writer that swallowed its errors lost about one
+  event in 800 with nothing to show it.
 
 ## Metrics say that
 

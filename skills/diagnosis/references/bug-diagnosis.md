@@ -41,6 +41,14 @@ If no loop can be built, stop and say so: list what you tried and ask for access
 the reproducing environment, a redacted captured artifact, or permission for
 temporary instrumentation. Hypotheses wait for the loop.
 
+When the bug shows only on an operating system you do not have, one form of that
+access is a CI job on that system (for example `windows-latest`) run from a draft
+PR. Ask the user first: it pushes a branch, opens a PR, and later deletes that
+branch. Each run loops the trigger a set number of times and records every worker's
+exit code and stderr. Such a loop is slow and runs through the forge, so it meets
+the rules above except "fast" and "agent-runnable"; state that it is the loop in
+use. When the diagnosis ends, close the PR and delete its branch.
+
 ## 2. Reproduce and minimise
 
 Confirm the loop shows the failure the user described, not a nearby one, and
@@ -71,11 +79,28 @@ Trust a red that rests on a change to source or a fixture (a revert of the fix,
 an edited input) only after a comparison with the untouched state shows the
 change took effect; a change that did not take effect gives a red or a green
 that proves nothing. When no seam can exercise the real pattern, record that as
-a finding: the architecture prevents locking this bug down.
+a finding: the architecture prevents locking this bug down. With a CI loop on
+another operating system, run it the same number of times on the product line and
+on the fix, and compare the two.
+
+A fix covers the whole resource, not the one path the symptom came through: when it
+changes how one side reads or writes a pipe, a file descriptor, a file, or a lock,
+check every other reader and writer of that resource. A fix that moved a process
+reaper's read onto a file descriptor and left the writing side unchecked is half a
+fix.
+
+A fix keeps every case the product line handles today. Failing closed is right for
+a case nobody handled; refusing one that works on the product line is a regression.
+A fix that refused every command when the home directory was read-only, where the
+product line ran them, was the wrong shape: put the state where it belongs (a
+runtime directory) instead of refusing.
 
 ## 6. Close
 
 - The original loop no longer reproduces.
 - The regression test passes, or the missing seam is reported.
 - `grep` finds no debug prefix; throwaway harnesses are deleted.
-- The confirmed hypothesis is stated in the report or commit message.
+- The confirmed hypothesis is stated in the report or commit message. A cause or
+  mechanism no check confirmed is written there as a hypothesis, never as fact: a
+  commit body that said "Bun children die with their Bun parent" when nothing had
+  tested it stated a guess as a fact.

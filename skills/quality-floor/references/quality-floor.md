@@ -62,6 +62,11 @@ Prove each guard bites before trusting it: run it green, deliberately violate on
 rule, confirm it fails naming that rule, revert, and run it green again. A guard
 that was never seen red is an assumption.
 
+An invariant kept by a reminder is prose too. A comment such as "rerun the full
+check when you change this list" holds only until someone forgets; make the check
+enforce it instead, for example by recording a hash of the list beside the last
+full run and failing the fast check when the two differ.
+
 At least one enforced constraint must be external — a vulnerability database, a
 WCAG engine, a real browser measurement — because the project's own tests are the
 one check the same agent can write to pass.

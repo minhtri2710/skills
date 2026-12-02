@@ -89,6 +89,13 @@ that actually changes the repository. A commit-stage hook where the changes are
 not committed, or a push-stage hook where they are not pushed, never fires, so
 its assignment stays `Not-Assessed` until the stage is shown to fire.
 
+A green tip does not show that the commits under it build. Where the project
+keeps every commit buildable, the `pre-push` stage runs its own checks on each
+commit in the pushed range, not only on the tip; this sets the stage's scope and
+moves no check into it. In one push, `git add` failed on a path
+already removed with `rm`, so an intermediate commit lacked part of its change
+and did not build, while the tip did.
+
 ### Hook stages
 
 Use current pre-commit stage names in any proposed configuration:
