@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -235,6 +236,14 @@ class BlockGlobDeleteTest(unittest.TestCase):
     def test_runs_under_the_system_interpreter(self) -> None:
         self.assert_verdict(run_hook("rm -r /tmp/tmp*", python=str(SYSTEM_PYTHON)), "glob", "system python")
         self.assert_verdict(run_hook("rm -r /tmp/gdg.Ab12Cd", python=str(SYSTEM_PYTHON)), None, "system python")
+
+
+class HooksReadmeTest(unittest.TestCase):
+    def test_readme_names_every_hook_file(self) -> None:
+        hooks = {path.name for path in HOOKS.iterdir() if path.is_file()} - {"README.md"}
+        named = set(re.findall(r"`([\w.-]+)`", (HOOKS / "README.md").read_text(encoding="utf-8")))
+        self.assertTrue(hooks)
+        self.assertEqual(hooks - named, set())
 
 
 def load_session_tmpdir() -> types.ModuleType:
