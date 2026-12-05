@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import re
 import unittest
 
 import yaml
@@ -54,6 +55,23 @@ class SkillFrontmatterTest(unittest.TestCase):
         cells = (row.split("|", 2)[1].strip() for row in section.splitlines() if row.startswith("|"))
         catalog = [cell for cell in cells if cell != "Skill" and cell.strip(":-")]
         self.assertCountEqual(catalog, expected_catalog)
+
+    def test_readme_branches_table_matches_the_skill_routing_tables(self):
+        routed = set()
+        for path in sorted((support.ROOT / "skills").glob("*/SKILL.md")):
+            table = path.read_text(encoding="utf-8").partition("\n| Branch | Use it when | Read |\n")[2]
+            for row in table.partition("\n\n")[0].splitlines()[1:]:
+                branch, read = re.match(r"\| `([\w-]+)` \|.*\| `(references/[\w-]+\.md)`[^|]*\|$", row).groups()
+                routed.add((path.parent.name, branch, f"skills/{path.parent.name}/{read}"))
+        self.assertGreater(len(routed), 20)
+
+        readme = (support.ROOT / "README.md").read_text(encoding="utf-8")
+        section = readme.partition("\n## Branches\n")[2].partition("\n## ")[0]
+        listed = [
+            re.match(r"\| `([\w-]+)` \| \[`([\w-]+)`\]\((skills/[^)]+)\) \|", row).groups()
+            for row in section.splitlines() if row.startswith("| `")
+        ]
+        self.assertCountEqual(listed, routed)
 
 
 if __name__ == "__main__":
