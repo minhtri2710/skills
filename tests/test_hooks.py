@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,8 @@ GLOB_DELETE = HOOKS / "block-glob-delete.py"
 SESSION_TMPDIR = HOOKS / "session-tmpdir.py"
 SYSTEM_PYTHON = Path("/usr/bin/python3")
 SESSION_ID = "0b6c1f5e-aaaa-bbbb-cccc-123456789abc"
+# read at import: setUpModule's guard refuses git inside the tests
+HOOK_FILES = support.git(support.ROOT, "ls-files", "--", "hooks").splitlines()
 
 # (command, expected refusal id, or None when the hook allows it)
 ROWS = [
@@ -235,6 +238,14 @@ class BlockGlobDeleteTest(unittest.TestCase):
     def test_runs_under_the_system_interpreter(self) -> None:
         self.assert_verdict(run_hook("rm -r /tmp/tmp*", python=str(SYSTEM_PYTHON)), "glob", "system python")
         self.assert_verdict(run_hook("rm -r /tmp/gdg.Ab12Cd", python=str(SYSTEM_PYTHON)), None, "system python")
+
+
+class HooksReadmeTest(unittest.TestCase):
+    def test_readme_names_every_hook_file(self) -> None:
+        hooks = {Path(path).name for path in HOOK_FILES} - {"README.md"}
+        named = set(re.findall(r"`([\w.-]+)`", (HOOKS / "README.md").read_text(encoding="utf-8")))
+        self.assertTrue(hooks)
+        self.assertEqual(hooks - named, set())
 
 
 def load_session_tmpdir() -> types.ModuleType:
