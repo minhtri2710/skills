@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import re
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -71,13 +72,18 @@ def defined_flags(script: Path) -> set[str]:
 
     spec = importlib.util.spec_from_file_location(f"refcheck_{script.stem}", script)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    with mock.patch.object(argparse._ActionsContainer, "add_argument", add_argument), \
-            mock.patch.object(argparse.ArgumentParser, "parse_args", side_effect=_Parsed):
-        try:
-            module.main([])
-        except _Parsed:
-            pass
+    # dataclasses resolve string annotations through sys.modules[cls.__module__]
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+        with mock.patch.object(argparse._ActionsContainer, "add_argument", add_argument), \
+                mock.patch.object(argparse.ArgumentParser, "parse_args", side_effect=_Parsed):
+            try:
+                module.main([])
+            except _Parsed:
+                pass
+    finally:
+        sys.modules.pop(spec.name, None)
     return flags
 
 
