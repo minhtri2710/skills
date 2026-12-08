@@ -1,6 +1,6 @@
 ---
 name: diagnosis
-description: "Find what a running system is doing wrong. Use when something is broken, throwing, flaky, or misbehaving and the error does not show the cause; for latency, load-time, throughput, query, bundle, or Core Web Vitals problems or a suspected performance regression; or when adding logging, metrics, or tracing, or after an incident existing signals could not explain. Do not use when the fix is evident from the message, for speculative optimization, or for alert routing and dashboards."
+description: "Find what a running system is doing wrong. Use when something is broken, throwing, flaky, or misbehaving and the error does not show the cause; for latency, load-time, throughput, query, bundle, or Core Web Vitals problems or a suspected performance regression; or when adding logging, metrics, or tracing to an endpoint, worker, job, or external call, or after an incident existing signals could not explain. Do not use when the fix is evident from the message, for speculative optimization, or for alert routing and dashboards."
 ---
 
 # Diagnosis

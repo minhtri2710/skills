@@ -1,6 +1,6 @@
 ---
 name: docs
-description: "Write the documents a project keeps. Use when creating, editing, reviewing, or trimming a document an agent reads (a skill, AGENTS.md, CLAUDE.md, a reference file); when README or docs Markdown, including runbooks, must match the code; when writing or revising a PR description; or to strengthen a prompt for another agent or a prompt-upgrading hook. Do not use for skill evals (skill-creator), posting or merging on the forge, product copy, commit messages, or release notes."
+description: "Write the documents a project keeps. Use when creating, editing, reviewing, or trimming a document an agent reads (a skill, AGENTS.md, CLAUDE.md, a reference file); when README or docs Markdown, including runbooks, must match the code; when writing or revising a PR or merge request description; or to strengthen a prompt for Codex or another agent or a prompt-upgrading hook. Do not use for skill evals or benchmarks (skill-creator), posting or merging on the forge, product copy, commit messages, or release notes."
 license: MIT
 ---
 
