@@ -1,6 +1,6 @@
 ---
 name: migration
-description: "Code that must match a source of truth outside itself. Use when the user asks to port code or rewrite it in another language, runtime, or framework with its behaviour kept; or asks for documented, current, or verified usage of a framework or library API, or correctness depends on a pattern specific to the installed version, including an upgrade to a newer version. Do not use for database schema migrations, swapping one library for another, restructuring within one language and framework, a rewrite meant to change behaviour, or version-independent logic."
+description: "Code that must match a source of truth outside itself. Use to port or rewrite code in another language, runtime, or framework keeping its behaviour; or when correctness depends on documented, current, or installed-version-specific library or framework API usage, including upgrades. Do not use for database schema migrations, swapping one library for another, restructuring within one stack, behaviour-changing rewrites, or version-independent logic."
 ---
 
 # Migration

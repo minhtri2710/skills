@@ -1,6 +1,6 @@
 ---
 name: planning
-description: "Plan work and keep what was decided. Use when the user asks to be grilled, interviewed, or to stress-test a plan or decision; when one requirement bundles several independently testable capabilities, or the user asks how to architect or split a system into modules; when a loose idea is too large for one session or an approved spec needs breaking into agent-sized tickets; or when a glossary term (CONTEXT.md), a decision with real alternatives, or an out-of-scope ruling should be recorded. Do not use for unambiguous asks that fit one session, implementation notes, or task tracking."
+description: "Plan work and keep what was decided. Use when the user asks to be grilled or to stress-test a plan or decision; when a requirement bundles several independently testable capabilities or a system needs splitting into modules; when an idea is too large for one session or a spec needs agent-sized tickets; or to record a glossary term (CONTEXT.md), a decision with real alternatives, or an out-of-scope ruling. Do not use for unambiguous one-session asks, implementation notes, or task tracking."
 ---
 
 # Planning

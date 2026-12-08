@@ -1,6 +1,6 @@
 ---
 name: untangle-codebase
-description: Restructure the production code of a named area, or of the repository, so that a changed requirement lands in one place, keeping behaviour. Use only when the user explicitly invokes untangle-codebase. Do not use to judge tests, clear stale docs and debris, shape one module, or question the system's archetype.
+description: "Restructure a named area's or the repository's production code so a changed requirement lands in one place, keeping behaviour. Use only when the user explicitly invokes untangle-codebase. Do not use to judge tests, clear stale docs and debris, shape one module, or question the system's archetype."
 disable-model-invocation: true
 ---
 

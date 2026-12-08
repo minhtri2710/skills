@@ -1,6 +1,6 @@
 ---
 name: frontend
-description: "Build, change, or polish a user interface or its motion, or stress or review an existing one. Use when a UI change's rendered hierarchy, layout, interaction flow, responsive behavior, visual design, or phone-browser behavior is part of acceptance; when building or fixing an animation, transition, group entrance, or drag, swipe, or sheet gesture on the web; when reviewing or auditing a UI's motion, including what should animate, what should stop animating, and why it drops frames; or when the user asks to stress or break an existing screen with data, or how it copes with messy, extreme, empty, or missing real-world data. Do not use for copy-only edits, design tokens, headless UI logic, comparing design variants, load and latency, or React Native and native mobile code."
+description: "Build, change, polish, stress, or review a user interface or its motion. Use when rendered hierarchy, layout, interaction flow, responsive or phone-browser behavior, or visual design is part of acceptance; for web animations, transitions, entrances, or drag, swipe, and sheet gestures, or auditing motion and dropped frames; or to stress a screen with messy, extreme, empty, or missing data. Do not use for copy-only edits, design tokens, headless UI logic, comparing design variants, load and latency, or React Native and native mobile."
 ---
 
 # Frontend

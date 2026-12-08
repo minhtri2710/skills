@@ -1,6 +1,6 @@
 ---
 name: context-boundary-routing
-description: "At a phase boundary, choose between continuing, clearing context, handing off, delegating to subagents, or compacting. Use when a phase of work has just ended (a design settled, an implementation landed, a review returned), when the context is filling, or before spawning agents for a task. Do not use mid-phase."
+description: "At a phase boundary, choose to continue, clear context, hand off, delegate to subagents, or compact. Use when a phase just ended (design settled, implementation landed, review returned), when context is filling, or before spawning agents. Do not use mid-phase."
 ---
 
 # Context Boundary Routing

@@ -1,6 +1,6 @@
 ---
 name: human-step-wizard
-description: "Generate a resumable bash wizard for the steps only a human can do, capturing values into .env and CI secrets. Use when a task hits credentials, third-party dashboards, account provisioning, or a one-off manual cutover the agent cannot perform, instead of writing prose instructions. Do not use for steps the agent can run itself."
+description: "Generate a resumable bash wizard for steps only a human can do, capturing values into .env and CI secrets. Use when a task hits credentials, third-party dashboards, account provisioning, or a manual cutover the agent cannot perform, instead of prose instructions. Do not use for steps the agent can run."
 ---
 
 # Human Step Wizard
