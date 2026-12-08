@@ -1,6 +1,6 @@
 ---
 name: destructive-guard
-description: "Prove what a destructive operation will hit before it runs. Use when writing or reviewing cleanup, eviction, temp-dir, cache-purge, or uninstall code; before an rm, mv, or truncating write on a path computed from data (env var, payload, runtime string); or before the agent deletes, empties, tears down, or resets cloud, subscription, or hosted-service resources. Do not use for a literal path the user typed, for reads or creates, or for removing rows or objects inside a resource that stays."
+description: "Prove what a destructive operation will hit before it runs. Use when writing or reviewing cleanup, eviction, temp-dir, cache-purge, or uninstall code; before an rm, mv, or truncating write on a path computed from data (env var, payload, runtime string); or before the agent deletes, empties, tears down, or resets cloud, subscription, or hosted-service resources. Do not use for a literal path the user typed, for reads or creates, or for removing only selected rows or objects inside a resource that stays."
 ---
 
 # Destructive Guard
