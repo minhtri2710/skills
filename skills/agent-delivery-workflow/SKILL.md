@@ -1,6 +1,6 @@
 ---
 name: agent-delivery-workflow
-description: "Bounded delivery by a Lead, Peers, and a Reviewer in the terminal tool the agent runs in: Herdr, Rex, or herdr core (`hc`). Use when the user asks for Lead/Peer/Supervisor delivery, an implementation-to-review pipeline with independent exact-head review, or to supervise or inspect such a delivery's seats. Do not use merely for a background terminal, delegation, or parallel work, or for a bare request to control a terminal or start a sub-agent; Paseo agents use paseo-delivery-workflow."
+description: "Bounded Lead/Peer/Reviewer delivery in Herdr, Rex, or herdr core (`hc`). Use for Lead/Peer/Supervisor delivery, an implementation-to-review pipeline with independent exact-head review, or supervising or inspecting its seats. Do not use for a plain background terminal, a bare request to control a terminal, delegation, parallel work, or starting a sub-agent; Paseo agents use paseo-delivery-workflow."
 ---
 
 # Agent Delivery Workflow

@@ -1,6 +1,6 @@
 ---
 name: design
-description: "Design decisions before implementation. Use when creating or reshaping HTTP or RPC endpoints, defining request and response types between a frontend and a backend or between services, or deciding error format, pagination, or idempotency for retried writes; when designing or comparing a module's interface, placing a seam, or finding deepening opportunities in a named area; when the user explicitly asks to audit whether a whole project is the right kind of system; or when a throwaway prototype should answer one design question, such as whether a state machine, data shape, or API surface holds up, or what a screen could look like. Do not use to build the real feature or for an ordinary architecture review."
+description: "Design decisions before implementation. Use for HTTP or RPC endpoints and request/response types between frontend, backend, or services, including error format, pagination, or idempotent retried writes; a module's interface, seams, or deepening opportunities; an explicit audit of whether a project is the right kind of system; or a throwaway prototype answering one design question (state machine, data shape, API surface, screen). Do not use to build the real feature or for an ordinary architecture review."
 ---
 
 # Design

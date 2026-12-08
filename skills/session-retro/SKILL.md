@@ -1,6 +1,6 @@
 ---
 name: session-retro
-description: Look through the sessions the user points at for what in the surroundings made agent work go off, and propose one change per cause. Use only when the user explicitly invokes session-retro. Do not use to word or place an instruction, to build a check the project does not yet run automatically, or for lessons a delivery workflow owns.
+description: "Review the sessions the user points at for what in the surroundings derailed agent work, and propose one change per cause. Use only when the user explicitly invokes session-retro. Do not use to word or place an instruction, to build a check the project does not yet automate, or for delivery-workflow lessons."
 disable-model-invocation: true
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: security
-description: "Harden a project against insecure code and supply-chain risk. Use when setting up a repository's local security checks (secret detection, dependency and static scans); when adding, upgrading, or replacing a dependency, triaging audit or advisory-bot findings, or reviewing a lockfile diff; or when building or reviewing a chatbot, summarizer, agent loop, RAG pipeline, MCP server, or any code that gives a model tools or puts model output into a query, command, markup, or path. Do not use for a general vulnerability review, audit, or pen test, incident response, cloud security review, or choosing libraries on features."
+description: "Harden a project against insecure code and supply-chain risk. Use when setting up local security checks (secret detection, dependency and static scans); when adding, upgrading, or replacing a dependency, triaging advisories from users, audits, or bots, or reviewing a lockfile diff; or when building or reviewing a chatbot, summarizer, agent loop, RAG pipeline, MCP server, or code that gives a model tools or puts model output into a query, command, markup, or path. Do not use for general vulnerability reviews, audits, or pen tests, incident response, cloud security review, or choosing libraries on features."
 license: MIT
 effort: high
 ---

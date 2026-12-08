@@ -1,6 +1,6 @@
 ---
 name: quality-floor
-description: "A project's quality bar and the lane each check runs in. Use when the user asks to set up constraints, quality gates, or standards; when agents keep suppressing checks, skipping tests, or editing thresholds to reach green; or when deciding which checks belong in pre-commit, pre-push, or CI. Do not use when CONSTRAINTS.md exists and is not being changed."
+description: "A project's quality bar and the lane each check runs in. Use when asked to set up constraints, quality gates, or standards; when agents suppress checks, skip tests, or edit thresholds to reach green; or when placing checks in pre-commit, pre-push, or CI. Do not use when CONSTRAINTS.md exists and is not being changed."
 ---
 
 # Quality Floor

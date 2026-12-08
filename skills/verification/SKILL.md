@@ -1,6 +1,6 @@
 ---
 name: verification
-description: "Prove that code does what is claimed. Use when the user asks for TDD, red-green or test-first work, a failing test before a fix, or what tests a module needs; to audit what a named test, validator, benchmark, or gate proves, or a named test set for redundancy; to create or maintain a project's verification skill or audit its feature coverage; or to check whether a branch, PR, or working tree built what its spec, issue, or plan asked. Do not use for code-quality, style, or correctness review on its own."
+description: "Prove that code does what is claimed. Use for TDD, red-green or test-first work, a failing test before a fix, or which tests a module needs; to audit what a named test, validator, benchmark, or gate proves, or a test set's redundancy; to create or maintain a project's verification skill or audit its feature coverage; or to check a branch, PR, or tree against its spec, issue, or plan. Do not use for code-quality, style, or correctness review on its own."
 ---
 
 # Verification
