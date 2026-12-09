@@ -45,7 +45,13 @@ def _string_annotation_names(tree: ast.Module) -> set[str]:
             annotations.append(node.returns)
     names: set[str] = set()
     for annotation in annotations:
+        # Literal["x"] holds values, not type names
+        literal_values = {id(const) for sub in ast.walk(annotation) if isinstance(sub, ast.Subscript)
+                          and (getattr(sub.value, "id", None) == "Literal" or getattr(sub.value, "attr", None) == "Literal")
+                          for const in ast.walk(sub.slice)}
         for const in ast.walk(annotation):
+            if id(const) in literal_values:
+                continue
             if isinstance(const, ast.Constant) and isinstance(const.value, str):
                 try:
                     parsed = ast.parse(const.value, mode="eval")
@@ -109,12 +115,16 @@ class UnusedImportsTest(unittest.TestCase):
             "y: 'Decimal | None' = None",
             "def g() -> 'list[Path]':",
             "    pass",
+            "from typing import Literal",
+            "from enum import Enum",
+            "z: Literal['Enum'] = 'Enum'",
         ))
         with TemporaryDirectory() as tmp:
             sample = Path(tmp) / "sample.py"
             sample.write_text(source, encoding="utf-8")
             found = unused_imports(sample)
-        self.assertCountEqual(found, ["sample.py:3 j", "sample.py:6 sys", "sample.py:9 escape", "sample.py:14 shutil"])
+        self.assertCountEqual(found, ["sample.py:3 j", "sample.py:6 sys", "sample.py:9 escape", "sample.py:14 shutil",
+                                      "sample.py:23 Enum"])
 
 
 if __name__ == "__main__":
