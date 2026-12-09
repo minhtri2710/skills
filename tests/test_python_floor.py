@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -78,6 +79,40 @@ class SystemPythonTest(unittest.TestCase):
                                         encoding="utf-8", env={"PATH": "/usr/bin:/bin"}, stdin=subprocess.DEVNULL,
                                         timeout=60)
                 self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_every_module_imports_under_system_python_39(self) -> None:
+        # --help never reaches modules loaded later, such as the backends/ adapters backend.py imports by name
+        self._require_39()
+        modules = [path for path in SOURCES if path.parent.name != "hooks"]
+        self.assertTrue(modules)
+        for path in modules:
+            scripts = next(parent for parent in path.parents if parent.name == "scripts")
+            name = ".".join(path.relative_to(scripts).with_suffix("").parts)
+            with self.subTest(module=str(path.relative_to(ROOT))):
+                result = subprocess.run([str(SYSTEM_PYTHON), "-c", "import importlib, sys; importlib.import_module(sys.argv[1])", name],
+                                        capture_output=True, text=True, encoding="utf-8", cwd=scripts,
+                                        env={"PATH": "/usr/bin:/bin"}, stdin=subprocess.DEVNULL, timeout=60)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_session_tmpdir_hook_starts_under_system_python_39(self) -> None:
+        self._require_39()
+        with tempfile.TemporaryDirectory() as tmp:
+            env_file = Path(tmp) / "env"
+            env_file.write_text("", encoding="utf-8")
+            result = subprocess.run([str(SYSTEM_PYTHON), str(ROOT / "hooks" / "session-tmpdir.py"), "start"],
+                                    input='{"session_id": "floor-test-0001"}', capture_output=True, text=True,
+                                    encoding="utf-8", timeout=60,
+                                    env={"PATH": "/usr/bin:/bin", "TMPDIR": tmp, "CLAUDE_ENV_FILE": str(env_file)})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("export TMPDIR=", env_file.read_text(encoding="utf-8"))
+
+    def _require_39(self) -> None:
+        if not SYSTEM_PYTHON.exists():
+            self.skipTest("no /usr/bin/python3")
+        version = subprocess.run([str(SYSTEM_PYTHON), "-c", "import sys; print(sys.version_info[:2])"],
+                                 capture_output=True, text=True, encoding="utf-8", check=True).stdout.strip()
+        if version != "(3, 9)":
+            self.skipTest(f"/usr/bin/python3 is {version}, not 3.9")
 
 
 if __name__ == "__main__":
