@@ -33,6 +33,28 @@ def _exported(tree: ast.Module) -> set[str]:
     return names
 
 
+def _string_annotation_names(tree: ast.Module) -> set[str]:
+    """Names inside quoted annotations (x: "Foo", -> "list[Bar]"), which ast keeps as string constants."""
+    annotations: list[ast.expr] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.AnnAssign):
+            annotations.append(node.annotation)
+        elif isinstance(node, ast.arg) and node.annotation is not None:
+            annotations.append(node.annotation)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.returns is not None:
+            annotations.append(node.returns)
+    names: set[str] = set()
+    for annotation in annotations:
+        for const in ast.walk(annotation):
+            if isinstance(const, ast.Constant) and isinstance(const.value, str):
+                try:
+                    parsed = ast.parse(const.value, mode="eval")
+                except SyntaxError:
+                    continue
+                names.update(n.id for n in ast.walk(parsed) if isinstance(n, ast.Name))
+    return names
+
+
 def unused_imports(path: Path) -> list[str]:
     source = path.read_text(encoding="utf-8")
     lines = source.splitlines()
@@ -40,6 +62,7 @@ def unused_imports(path: Path) -> list[str]:
     # An attribute chain a.b.c bottoms out in Name(a), so loaded Names cover both.
     used = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Store)}
     used |= _exported(tree)
+    used |= _string_annotation_names(tree)
     found = []
     for node in ast.walk(tree):
         if not isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -63,7 +86,7 @@ class UnusedImportsTest(unittest.TestCase):
         found = [f"{path.parent.relative_to(ROOT)}/{site}" for path in files for site in unused_imports(path)]
         self.assertEqual(found, [], "unused import; remove it or mark a side-effect import # noqa: F401 (reason)")
 
-    def test_rule_counts_names_attribute_chains_all_and_noqa(self):
+    def test_rule_counts_names_attribute_chains_all_noqa_and_string_annotations(self):
         source = "\n".join((
             "from __future__ import annotations",
             "import os.path",
@@ -81,6 +104,11 @@ class UnusedImportsTest(unittest.TestCase):
             "    import shutil",
             "    j = 1",
             "compile",
+            "from decimal import Decimal",
+            "from pathlib import Path",
+            "y: 'Decimal | None' = None",
+            "def g() -> 'list[Path]':",
+            "    pass",
         ))
         with TemporaryDirectory() as tmp:
             sample = Path(tmp) / "sample.py"
