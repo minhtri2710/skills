@@ -7,7 +7,6 @@ default-bound runner that reached a real binary fails the test instead of runnin
 from __future__ import annotations
 
 import json
-import os
 import re
 import stat
 import subprocess
