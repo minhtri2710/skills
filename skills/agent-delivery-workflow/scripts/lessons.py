@@ -1,4 +1,6 @@
 """The lesson record schema: frontmatter fields, statuses, the parser, and the stale window."""
+from __future__ import annotations
+
 import datetime
 import re
 from dataclasses import dataclass

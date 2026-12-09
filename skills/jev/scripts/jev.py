@@ -10,7 +10,7 @@ import sys
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from typing import Literal, Mapping, Sequence, TypeAlias
+from typing import Literal, Mapping, Sequence, Union
 
 API_URL = "https://api.typesafe.ai/v1/systemone"
 MODEL = "jev-latest"
@@ -145,7 +145,7 @@ class UnavailableResult:
     reason: str
 
 
-JevResult: TypeAlias = AdvisoryResult | UnavailableResult
+JevResult = Union[AdvisoryResult, UnavailableResult]
 
 
 def _unit(value: object) -> float | None:
