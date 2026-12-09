@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import io
 import json
@@ -60,6 +61,8 @@ ROWS = [
     ("mv /tmp/* x", "glob"),
     ("mv /tmp x", "shared-tmp"),
     ("mv -t dest /tmp", "shared-tmp"),
+    ("mv -t/dest /tmp", "shared-tmp"),
+    ("mv --target-directory=dest /tmp", "shared-tmp"),
     ("mv a /tmp/", None),
     ("mv a /tmp/x 2>/dev/null", None),
     ("mv -t /tmp a b", None),
@@ -72,6 +75,10 @@ ROWS = [
     ("find /tmp/gdg.Ab12Cd -name '*.log' -delete", None),
     ("find . -name '*.pyc' -delete", None),
     ("find . -name '*.pyc' -exec rm {} +", None),
+    ("find -L . -name '*.pyc' -delete", None),
+    ("find /tmp -execdir rm {} +", "find"),
+    ("find /tmp -ok rm {} \\;", "find"),
+    ("find /tmp -okdir rm {} \\;", "find"),
     ("find /tmp -name x -print", None),
     ("ls /tmp | xargs rm", "xargs"),
     ("printf '%s\\n' /tmp/a | xargs -0 -n1 rm -f", "xargs"),
@@ -234,6 +241,16 @@ class BlockGlobDeleteTest(unittest.TestCase):
     def test_missing_command_is_allowed(self) -> None:
         self.assertEqual(run_script(GLOB_DELETE, '{"tool_input":{}}').returncode, 0)
 
+    def test_a_scan_error_blocks(self) -> None:
+        module = load_hook(GLOB_DELETE)
+        stderr = io.StringIO()
+        with mock.patch.object(module, "scan", side_effect=RuntimeError), \
+                mock.patch.object(sys, "stdin", io.StringIO(json.dumps({"tool_input": {"command": "ls"}}))), \
+                contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as raised:
+            module.main()
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("block-glob-delete (internal)", stderr.getvalue())
+
     @unittest.skipUnless(SYSTEM_PYTHON.exists(), "no /usr/bin/python3: the interpreter the hook is wired to")
     def test_runs_under_the_system_interpreter(self) -> None:
         self.assert_verdict(run_hook("rm -r /tmp/tmp*", python=str(SYSTEM_PYTHON)), "glob", "system python")
@@ -248,8 +265,8 @@ class HooksReadmeTest(unittest.TestCase):
         self.assertEqual(hooks - named, set())
 
 
-def load_session_tmpdir() -> types.ModuleType:
-    spec = importlib.util.spec_from_file_location("session_tmpdir", SESSION_TMPDIR)
+def load_hook(path: Path) -> types.ModuleType:
+    spec = importlib.util.spec_from_file_location(path.stem.replace("-", "_"), path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -309,7 +326,7 @@ class SessionTmpdirTest(unittest.TestCase):
 
     def test_end_leaves_a_directory_another_user_owns(self) -> None:
         self.hook("start")
-        module = load_session_tmpdir()
+        module = load_hook(SESSION_TMPDIR)
         with mock.patch.dict(os.environ, {"TMPDIR": str(self.root)}), \
                 mock.patch.object(module.os, "getuid", return_value=os.getuid() + 1), \
                 mock.patch.object(sys, "stdin", io.StringIO(json.dumps({"session_id": SESSION_ID}))), \
