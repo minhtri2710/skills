@@ -12,7 +12,6 @@ from unittest import mock
 
 import support
 import lesson_flags
-import recall
 import state_root
 
 
