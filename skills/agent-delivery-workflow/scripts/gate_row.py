@@ -38,7 +38,7 @@ import gitops
 import state_root
 from bounded_run import stop_group
 from skill_tree import SKILL_NAME_RE, skill_names
-from mailbox import parse_header
+from mailbox import LINE_BREAKS, parse_header
 
 NOTE_MAX = 200
 BRIEF_MAX = 500
@@ -78,8 +78,6 @@ COVERING_REVIEW_STATUSES = frozenset({REVIEW_PASS_STATUS, SELF_CHECK_STATUS})
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 FINDING_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
 ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
-# Every character str.splitlines() splits on; a row is one line, so no field holds one.
-LINE_BREAKS = "\n\r\x0b\x0c\x1c\x1d\x1e\x85  "
 
 
 class RowError(Exception):

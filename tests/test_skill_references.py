@@ -112,6 +112,9 @@ class LinkTest(unittest.TestCase):
                 resolved = (path.parent / target) if target else path
                 with self.subTest(source=path.relative_to(support.ROOT).as_posix(), target=target, anchor=anchor):
                     self.assertTrue(resolved.exists())
+                    if path.parts[len(support.ROOT.parts)] == "skills":
+                        # skills install one directory at a time
+                        self.assertTrue(resolved.resolve().is_relative_to(skill_dir(path)), "link leaves its skill")
                     if anchor:
                         self.assertIn(anchor, {slug(name) for name in headings(resolved)})
         self.assertGreater(checked, 50)
