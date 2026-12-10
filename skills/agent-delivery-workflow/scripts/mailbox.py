@@ -24,6 +24,8 @@ HEADER_RE = re.compile(
     r"(?P<event>.*?)(?: \| HEAD (?P<head>[0-9a-f]{7,40}))?\s*$"
 )
 ATTENTION = "ATTENTION "
+# Every character str.splitlines() splits on; a header is one line, so no field holds one.
+LINE_BREAKS = "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
 
 SEAT_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 
@@ -129,7 +131,7 @@ def _now() -> datetime:
 
 
 def _one_line(name: str, value: str) -> str:
-    if not value.strip() or "|" in value or "\n" in value or "\r" in value:
+    if not value.strip() or "|" in value or any(ch in LINE_BREAKS for ch in value):
         raise ValueError(f"{name} must be one non-empty line without '|'")
     return value.strip()
 

@@ -19,6 +19,7 @@ import state_root
 from fake_backend import FakeBackend
 
 _real_open_backend = backend.open_backend
+SPLITLINES_BREAKS = {c for c in map(chr, range(0x3000)) if len(("a" + c + "b").splitlines()) == 2}
 
 
 def setUpModule() -> None:
@@ -428,6 +429,18 @@ class MailboxAppendTest(unittest.TestCase):
                 "--repo", self.tmp.name + "/missing", "--event", "e", "--stdin",
             ]), 0)
         self.assertFalse(self.path.exists())
+
+    def test_line_breaks_are_every_character_splitlines_splits_on(self):
+        self.assertEqual(set(mailbox.LINE_BREAKS), SPLITLINES_BREAKS)
+
+    def test_every_line_break_in_event_or_attention_is_refused_and_writes_nothing(self):
+        for sep in sorted(SPLITLINES_BREAKS):
+            for extra, event in (((), f"a{sep}b"), (("--attention", f"a{sep}b"), "e")):
+                with self.subTest(sep=sep, extra=extra[:1]):
+                    self.assertEqual(self.append("x\n", *extra, event=event), 1)
+                    self.assertIn("must be one non-empty line", self.stderr.getvalue())
+                    self.assertFalse(self.path.exists())
+        self.assertEqual(self.fake.calls, [])
 
     def test_a_mailbox_other_than_the_project_mailbox_path_is_refused(self):
         nested = self.path.parent / "runs" / "x" / "supervisor-mailbox.md"
