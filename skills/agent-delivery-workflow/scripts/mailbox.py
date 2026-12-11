@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import os
 import re
 import sys
@@ -93,7 +94,8 @@ def _selected_entries(
         raise ValueError("since must be an ISO-8601 UTC timestamp ending in Z")
     entries = _entries(text)
     if since is not None:
-        entries = [entry for entry in entries if entry.header.timestamp > since]
+        # Inclusive: an entry stamped in the second of the reader's mark is never skipped.
+        entries = [entry for entry in entries if entry.header.timestamp >= since]
     elif last is not None:
         if last < 0:
             raise ValueError("last must be non-negative")
@@ -112,6 +114,13 @@ def select_entries(
     if headers:
         return [entry.header.line for entry in entries]
     return ["\n".join((entry.header.line, entry.body)) for entry in entries]
+
+
+def read_mailbox(path: str) -> str:
+    """The mailbox text, read under a shared lock so no append is seen half written."""
+    with open(path, encoding="utf-8") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_SH)
+        return handle.read()
 
 
 def _project_slug(path: str, flag: str) -> str:
@@ -166,20 +175,20 @@ def append_entry(
         raise ValueError(f"--repo {repo}: {exc}") from None
     if gitops.SHA_RE.fullmatch(head) is None:
         raise ValueError(f"--repo {repo}: git rev-parse HEAD returned {head!r}, not a full SHA")
-    stamp = _now().strftime("%Y-%m-%dT%H:%M:%SZ")
-    header = f"## {sender} -> {recipient} | {stamp} | {text} | HEAD {head}"
-    data = f"---\n{header}\n" + ("" if body is None else f"{body}\n")
+    fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o644)
     try:
-        with open(path, "rb") as existing:
-            existing.seek(0, os.SEEK_END)
-            if existing.tell():
-                existing.seek(-1, os.SEEK_END)
-                if existing.read(1) != b"\n":
-                    data = "\n" + data
-    except FileNotFoundError:
-        pass
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
-    try:
+        # Stamp and write under one exclusive lock, never earlier than the last header:
+        # stamps then follow file order, so a reader's mark never passes an unread entry.
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        with open(path, encoding="utf-8", errors="replace") as existing:
+            current = existing.read()
+        # A damaged line is the readers' finding; it must not block this append.
+        stamps = [header.timestamp for header in map(parse_header, current.splitlines()) if header]
+        stamp = max([_now().strftime("%Y-%m-%dT%H:%M:%SZ"), *stamps[-1:]])
+        header = f"## {sender} -> {recipient} | {stamp} | {text} | HEAD {head}"
+        data = f"---\n{header}\n" + ("" if body is None else f"{body}\n")
+        if current and not current.endswith("\n"):
+            data = "\n" + data
         os.write(fd, data.encode("utf-8"))
     finally:
         os.close(fd)
@@ -192,7 +201,7 @@ def _default_wake_text(seat: str, mailbox_path: str, header: str) -> str:
 
 def wake(role: str, mailbox_path: str, open_backend: Callable[[], backend.Backend]) -> int:
     slug = _project_slug(mailbox_path, "--wake")
-    text = Path(mailbox_path).read_text(encoding="utf-8")
+    text = read_mailbox(mailbox_path)
     output = select_entries(text, last=1, headers=True)
     if not output:
         print("mailbox: UNSENT: no parseable last header; wake not attempted", file=sys.stderr)
@@ -262,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.since is not None or args.last is not None or args.headers:
                 raise ValueError("--wake cannot be combined with mailbox selectors")
             return wake(args.wake, args.file, open_backend)
-        text = Path(args.file).read_text(encoding="utf-8")
+        text = read_mailbox(args.file)
 
         if args.since is None and args.last is None and not args.headers:
             raise ValueError("at least one of --headers, --since, or --last is required")

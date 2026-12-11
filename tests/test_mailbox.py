@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import io
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -72,13 +74,26 @@ class MailboxTest(unittest.TestCase):
         self.open_backend = opener.start()
         self.addCleanup(opener.stop)
 
-    def test_since_excludes_boundary_and_returns_whole_entry(self):
+    def test_since_includes_boundary_and_returns_whole_entries(self):
         self.assertEqual(
             mailbox.select_entries(self.path.read_text(encoding="utf-8"), since="2026-09-10T00:10:02Z"),
             [
+                "## lead-beo-skills -> supervisor | 2026-09-10T00:10:02Z | second\ntwo",
                 "## lead-beo-skills -> supervisor | 2026-09-10T00:15:03Z | third\nthree",
             ],
         )
+
+    def test_a_read_waits_for_a_writer_holding_the_lock(self):
+        done = threading.Event()
+        reader = threading.Thread(target=lambda: (mailbox.main(["--file", str(self.path), "--last", "1"]), done.set()))
+        with open(self.path, "ab") as writer:
+            fcntl.flock(writer.fileno(), fcntl.LOCK_EX)
+            reader.start()
+            self.assertFalse(done.wait(0.5), "the read ran while a writer held the lock")
+            writer.write(b"---\n## lead-beo-skills -> supervisor | 2026-09-10T00:20:04Z | fourth\n")
+        reader.join(10)
+        self.assertTrue(done.is_set())
+        self.assertIn("fourth", sys.stdout.getvalue())
 
     def test_last_returns_whole_entries(self):
         self.assertEqual(
@@ -118,7 +133,7 @@ class MailboxTest(unittest.TestCase):
                     str(self.path),
                     "--headers",
                     "--since",
-                    "2026-09-10T00:05:01Z",
+                    "2026-09-10T00:10:02Z",
                 ]
             )
         self.assertEqual(result, 0)
@@ -173,7 +188,7 @@ class MailboxTest(unittest.TestCase):
             "## lead-beo-skills -> supervisor | 2026-09-10T04:20:04Z | earlier\n"
             "earlier\n"
         )
-        self.assertEqual(mailbox.select_entries(text, since="2026-09-10T04:20:04Z", headers=True), [
+        self.assertEqual(mailbox.select_entries(text, since="2026-09-10T04:20:05Z", headers=True), [
             "## lead-beo-skills -> supervisor | 2026-09-10T04:20:05Z | later",
         ])
 
@@ -378,6 +393,53 @@ class MailboxAppendTest(unittest.TestCase):
             mailbox.parse_header(header),
             mailbox.Header(header, "lead-beo-skills", "supervisor", "2026-09-24T03:04:05Z", "gate opened", self.head, None),
         )
+
+    def last_read_mark(self):
+        """The mark the Supervisor records after a sweep: the newest header it read."""
+        return mailbox.parse_header(mailbox.select_entries(self.path.read_text(encoding="utf-8"), last=1, headers=True)[0]).timestamp
+
+    def test_an_entry_in_the_same_second_as_the_mark_is_read_next_time(self):
+        self.assertEqual(self.append("one\n", event="first"), 0)
+        mark = self.last_read_mark()
+        self.assertEqual(self.append("two\n", event="second"), 0)
+        events = [mailbox.parse_header(h).event for h in
+                  mailbox.select_entries(self.path.read_text(encoding="utf-8"), since=mark, headers=True)]
+        self.assertIn("second", events)
+
+    def test_an_entry_stamped_before_the_mark_but_written_after_it_is_read_next_time(self):
+        self.assertEqual(self.append("one\n", event="first"), 0)
+        mark = self.last_read_mark()
+        late = lambda: mailbox.datetime(2026, 9, 24, 3, 4, 4, tzinfo=mailbox.timezone.utc)
+        with mock.patch.object(mailbox, "_now", late):
+            self.assertEqual(self.append("two\n", event="second"), 0)
+        events = [mailbox.parse_header(h).event for h in
+                  mailbox.select_entries(self.path.read_text(encoding="utf-8"), since=mark, headers=True)]
+        self.assertIn("second", events)
+
+    def test_a_damaged_mailbox_line_does_not_block_an_append(self):
+        self.path.write_text("## notes\n", encoding="utf-8")
+        self.assertEqual(self.append("one\n", "--attention", "human-gate"), 1)
+        self.assertIn("ATTENTION beo-skills human-gate", self.path.read_text(encoding="utf-8"))
+        self.assertIn("unparseable header at line 1: ## notes", self.stderr.getvalue())
+
+    def test_the_stamp_is_taken_while_the_writer_holds_the_lock(self):
+        self.path.write_text("", encoding="utf-8")
+        held = []
+
+        def now():
+            with open(self.path, "rb") as other:
+                try:
+                    fcntl.flock(other.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    held.append(True)
+                else:
+                    fcntl.flock(other.fileno(), fcntl.LOCK_UN)
+                    held.append(False)
+            return mailbox.datetime(2026, 9, 24, 3, 4, 5, tzinfo=mailbox.timezone.utc)
+
+        with mock.patch.object(mailbox, "_now", now):
+            self.assertEqual(self.append("one\n"), 0, self.stderr.getvalue())
+        self.assertEqual(held, [True])
 
     def test_append_without_stdin_writes_a_header_only_entry(self):
         argv = ["--file", str(self.path), "--append", "--from", "lead-beo-skills", "--to", "supervisor",
