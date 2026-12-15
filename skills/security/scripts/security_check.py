@@ -13,11 +13,15 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import os
+import secrets
+import stat
 import shutil
 import subprocess
 import sys
 import tempfile
 from collections import Counter
+from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -213,20 +217,14 @@ def materialize_command(command: Sequence[str], output: Path) -> List[str]:
     return [part.replace("{output}", str(output)) for part in command]
 
 
-def staged_files() -> Optional[List[str]]:
-    if not shutil.which("git"):
-        return None
+def staged_files() -> List[str]:
     try:
         result = subprocess.run(
             ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"],
-            capture_output=True,
-            check=False,
-            timeout=10,
+            capture_output=True, check=True, timeout=10,
         )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if result.returncode != 0:
-        return None
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ConfigurationError("cannot determine staged files; use --all for an explicit full scan") from exc
     return [item for item in result.stdout.decode(errors="replace").split("\0") if item]
 
 
@@ -301,8 +299,19 @@ def make_finding(
     }
 
 
+def records(value: Any) -> List[dict]:
+    if not isinstance(value, list) or any(not isinstance(item, dict) for item in value):
+        raise JsonOutputError("invalid scanner result collection")
+    return value
+
+
+def report_object(value: Any) -> dict:
+    if not isinstance(value, dict):
+        raise JsonOutputError("expected a scanner report object")
+    return value
+
+
 def parse_gitleaks(raw: Any, category: str, tool: str) -> List[Dict[str, str]]:
-    items = raw if isinstance(raw, list) else []
     return [
         make_finding(
             category, "HIGH", tool,
@@ -310,20 +319,24 @@ def parse_gitleaks(raw: Any, category: str, tool: str) -> List[Dict[str, str]]:
             item.get("File") or "",
             "Rotate the exposed credential and remove it from history if committed.",
         )
-        for item in items if isinstance(item, dict)
+        for item in records(raw)
     ]
 
 
 def parse_trivy(raw: Any, category: str, tool: str) -> List[Dict[str, str]]:
     findings: List[Dict[str, str]] = []
-    results = raw.get("Results", []) if isinstance(raw, dict) else []
-    for result in results or []:
-        if not isinstance(result, dict):
-            continue
-        target = result.get("Target", "")
-        for vuln in result.get("Vulnerabilities", []) or []:
-            if not isinstance(vuln, dict):
-                continue
+    report = report_object(raw)
+    # Trivy omits empty Results and Vulnerabilities collections.
+    if "Results" not in report and not (
+        type(report.get("SchemaVersion")) is int and report["SchemaVersion"] > 0
+        and isinstance(report.get("ArtifactType"), str) and report["ArtifactType"]
+    ):
+        raise JsonOutputError("missing Trivy results or artifact metadata")
+    for result in records(report.get("Results", [])):
+        target = result.get("Target")
+        if not isinstance(target, str):
+            raise JsonOutputError("missing Trivy result target")
+        for vuln in records(result.get("Vulnerabilities", [])):
             fixed = vuln.get("FixedVersion")
             findings.append(make_finding(
                 category,
@@ -338,12 +351,8 @@ def parse_trivy(raw: Any, category: str, tool: str) -> List[Dict[str, str]]:
 
 def parse_semgrep(raw: Any, category: str, tool: str) -> List[Dict[str, str]]:
     findings: List[Dict[str, str]] = []
-    for item in raw.get("results", []) if isinstance(raw, dict) else []:
-        if not isinstance(item, dict):
-            continue
-        extra = item.get("extra", {})
-        if not isinstance(extra, dict):
-            extra = {}
+    for item in records(report_object(raw).get("results")):
+        extra = report_object(item.get("extra"))
         severity = extra.get("severity")
         findings.append(make_finding(
             category,
@@ -358,9 +367,7 @@ def parse_semgrep(raw: Any, category: str, tool: str) -> List[Dict[str, str]]:
 
 def parse_bandit(raw: Any, category: str, tool: str) -> List[Dict[str, str]]:
     findings: List[Dict[str, str]] = []
-    for item in raw.get("results", []) if isinstance(raw, dict) else []:
-        if not isinstance(item, dict):
-            continue
+    for item in records(report_object(raw).get("results")):
         findings.append(make_finding(
             category,
             item.get("issue_severity"),
@@ -374,14 +381,14 @@ def parse_bandit(raw: Any, category: str, tool: str) -> List[Dict[str, str]]:
 
 def parse_cargo_audit(raw: Any, category: str, tool: str) -> List[Dict[str, str]]:
     findings: List[Dict[str, str]] = []
-    vulnerabilities = raw.get("vulnerabilities", {}) if isinstance(raw, dict) else {}
-    for item in vulnerabilities.get("list", []) if isinstance(vulnerabilities, dict) else []:
-        if not isinstance(item, dict):
-            continue
-        advisory = item.get("advisory", {})
-        package = item.get("package", {})
-        if not isinstance(advisory, dict) or not isinstance(package, dict):
-            continue
+    vulnerabilities = report_object(report_object(raw).get("vulnerabilities"))
+    items = records(vulnerabilities.get("list"))
+    if (vulnerabilities.get("count", len(items)) != len(items)
+            or vulnerabilities.get("found", bool(items)) is not bool(items)):
+        raise JsonOutputError("inconsistent cargo-audit vulnerability count")
+    for item in items:
+        advisory = report_object(item.get("advisory"))
+        package = report_object(item.get("package"))
         findings.append(make_finding(
             category,
             advisory.get("severity", "HIGH"),
@@ -408,10 +415,10 @@ def read_json_output(output_path: Path, stdout: bytes) -> Any:
             text = output_path.read_text(encoding="utf-8")
             if text.strip():
                 return json.loads(text)
-        text = stdout.decode(errors="replace")
+        text = stdout.decode("utf-8")
         if text.strip().startswith(("{", "[")):
             return json.loads(text)
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         raise JsonOutputError("scanner output was not valid JSON") from exc
     raise JsonOutputError("scanner produced no JSON report")
 
@@ -487,12 +494,21 @@ def run_check(check: Dict[str, Any], tempdir: Path, decision: Dict[str, Any], st
             "Use a supported scanner name or add a reviewed parser.",
         )
 
-    findings = parser(raw, base["category"], check["name"])
+    try:
+        findings = parser(raw, base["category"], check["name"])
+    except JsonOutputError as exc:
+        return not_assessed(base, str(exc), "Check the scanner's JSON format and version.")
+    problem = None
     if proc.returncode not in check.get("expected_returncodes", (0, 1)):
-        result = not_assessed(
-            base, "scanner exited with unexpected code %s" % proc.returncode,
-            "Resolve the scanner failure before claiming coverage.",
-        )
+        problem = "scanner exited with unexpected code %s" % proc.returncode
+    elif isinstance(raw, dict) and (
+        raw.get("errors", []) != [] or raw.get("error") or raw.get("skipped_rules")
+    ):
+        problem = "scanner reported errors"
+    elif proc.returncode and not findings and "expected_returncodes" not in check:
+        problem = "nonzero scanner exit without findings"
+    if problem:
+        result = not_assessed(base, problem, "Resolve the scanner failure before claiming coverage.")
         result["findings"] = findings + result["findings"]
         return result
     base["status"] = "Assessed"
@@ -582,13 +598,50 @@ def render_markdown(payload: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def report_parent(path: Path, stack: ExitStack) -> int:
+    # Keep each lookup relative to a pinned directory, even if a parent is swapped.
+    if not path.name or ".." in path.parts:
+        raise ConfigurationError("report path must name a file without parent traversal")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(path.anchor or ".", flags)
+    stack.callback(os.close, fd)
+    for part in path.parent.relative_to(path.anchor or ".").parts:
+        try:
+            os.mkdir(part, dir_fd=fd)
+        except FileExistsError:
+            pass
+        fd = os.open(part, flags, dir_fd=fd)
+        stack.callback(os.close, fd)
+    try:
+        entry = os.stat(path.name, dir_fd=fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return fd
+    if not stat.S_ISREG(entry.st_mode):
+        raise ConfigurationError("expected a regular report file")
+    return fd
+
+
 def write_reports(json_path: Path, markdown_path: Path, payload: Dict[str, Any]) -> None:
-    if json_path.resolve() == markdown_path.resolve():
-        raise ConfigurationError("JSON and Markdown report paths must differ")
-    json_path.parent.mkdir(parents=True, exist_ok=True)
-    markdown_path.parent.mkdir(parents=True, exist_ok=True)
-    json_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    markdown_path.write_text(render_markdown(payload), encoding="utf-8")
+    if not hasattr(os, "O_NOFOLLOW") or os.open not in os.supports_dir_fd:
+        raise ConfigurationError("report writes require no-follow directory operations")
+    with ExitStack() as stack:
+        json_dir = report_parent(json_path, stack)
+        md_dir = report_parent(markdown_path, stack)
+        if json_path.name == markdown_path.name and os.path.sameopenfile(json_dir, md_dir):
+            raise ConfigurationError("JSON and Markdown report paths must differ")
+        for directory, name, content in (
+            (json_dir, json_path.name, json.dumps(payload, indent=2, sort_keys=True) + "\n"),
+            (md_dir, markdown_path.name, render_markdown(payload)),
+        ):
+            temporary = ".report-" + secrets.token_hex(12)
+            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    handle.write(content)
+                os.replace(temporary, name, src_dir_fd=directory, dst_dir_fd=directory)
+            except BaseException:
+                os.unlink(temporary, dir_fd=directory)
+                raise
 
 
 def print_summary(payload: Dict[str, Any], json_path: Path, markdown_path: Path) -> None:
@@ -629,14 +682,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.all_files:
             files = None
             mode = "full"
-        elif args.staged_only:
-            files = staged_files()
-            if not files:
-                print("--staged-only requires a Git repository with staged files.", file=sys.stderr)
-                return 2
-            mode = "staged"
         else:
             files = staged_files()
+            if args.staged_only and not files:
+                print("--staged-only requires a Git repository with staged files.", file=sys.stderr)
+                return 2
             mode = "staged" if files else "full"
         decisions = evaluate_scope(config, files if mode == "staged" else None)
         with tempfile.TemporaryDirectory(prefix="security-check-") as temp:

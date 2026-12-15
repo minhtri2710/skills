@@ -99,15 +99,22 @@ it as `Not-Assessed` and exits non-zero unless the operator explicitly uses
 `--allow-missing-tools` for a bounded first-run assessment. That option changes
 only the exit decision for missing executables; it does not claim coverage and
 the report remains partial. Tool failures, malformed reports, and timeouts are
-not converted into missing-tool success.
+not converted into missing-tool success. A parseable JSON value is not enough:
+require the scanner’s result structure and no reported scan errors. Preserve
+findings from a partial scan, but mark the check `Not-Assessed`.
 
 Use the runner's default report paths unless the operator explicitly declares
 other report paths; `python3 scripts/security_check.py --help` lists the flags.
 
 - Default mode uses staged-file scope when staged files exist; with no staged
-  files it performs a full scan.
+  files it performs a full scan. A failed index read is neither: exit `2`.
+  Outside Git, explicitly choose `--all`; a history scan cannot substitute for
+  the pending commit.
 - The runner writes only the two report paths plus temporary files used while a
-  check runs.
+  check runs. Use physical paths to distinct regular files, never symlinks
+  (including linked parent directories) or `..`. Publishing uses no-follow
+  directory operations and atomic replacement per report; unavailable OS
+  support is an error, not permission to follow links.
 - Reports contain machine-readable summary, scope decisions, findings, tool
   errors, missing-evidence status, and bypass status. Raw scanner stdout/stderr
   is not copied into reports because it can contain sensitive material.

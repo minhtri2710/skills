@@ -18,7 +18,8 @@ Restore any temporary fixture after the check.
    staged source file selects matching static analysis; a staged workflow or
    security configuration path trips the repository-wide rule.
 5. **Malformed output and timeout:** configure a local fixture command that emits
-   invalid JSON or exceeds its bounded timeout. The report records a tool error
+   invalid JSON, a valid JSON error envelope, or a partial result with scan
+   errors, or exceeds its bounded timeout. The report records a tool error
    and the run does not become green.
 6. **Bypass boundary:** run `--force` non-interactively and confirm refusal. In a
    safe fixture, interactive literal `YES` changes only the reported exit result

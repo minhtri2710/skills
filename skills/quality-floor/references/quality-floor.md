@@ -81,9 +81,19 @@ python3 <this-skill>/scripts/floor_guard.py --base origin/main
 
 It compares the working tree, including untracked files, with the merge base and
 reads Git paths unquoted so non-ASCII and spaced names are matched as written.
+For first publication, pass the recorded null OID (40 zeros) to `--base`. The guard
+compares the whole working tree, including files from the root commit, with Git's
+empty tree without writing any objects. No base exceptions apply.
+
 `scripts/floor_guard.py` defines every rule it flags and every coverage and lint
-config it watches. It prints rule and `path:line` only. Exit `0` is clean, `1` is a
-violation, `2` means it could not run and never counts as clean.
+config it watches. It compares literal coverage thresholds by metric within Python
+config sections and named JS/JSON objects. Commenting out a bound removes it;
+tightening a glob cannot offset lowering Jest's global bound. The guard does not
+execute config code or resolve computed thresholds.
+
+Findings print rule and `path:line` only. Exit `0` is clean, `1` is a violation, and
+`2` means the guard could not run, including when it cannot read a regular untracked
+file. Never count exit `2` as clean.
 
 Each flag is resolved by fixing the code, or by the user accepting an exception
 row `| E<n> | rule or * | path glob | reason | removal condition |`, which

@@ -61,7 +61,8 @@ v8 CLI (v8.19 and later) and was not run against a binary here.
 - Changes to hook/configuration/security/workflow/Dockerfile paths can use the
   `trip_all_paths` rule to force all applicable checks.
 - `--all` runs every configured check. `--staged-only` requires at least one
-  staged file. With no staged files, the default runner performs a full scan.
+  staged file. Only a successful empty index query selects a full scan by
+  default. A failed query stops the run; outside Git use `--all`.
 
 ## Availability record
 

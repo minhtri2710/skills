@@ -95,6 +95,41 @@ class FloorGuardRepoTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("[unfinished-work] src/new.py:2", err)
 
+    def test_unreadable_untracked_file_is_not_clean(self) -> None:
+        self.write("src/locked.py", "x = 1  # noqa\n")
+        path = self.repo / "src/locked.py"
+        path.chmod(0)
+        try:
+            if os.access(path, os.R_OK):
+                self.skipTest("process can read mode 000 files")
+            code, err = self.run_guard()
+        finally:
+            path.chmod(0o600)
+        self.assertEqual(code, 2)
+        self.assertIn("src/locked.py", err)
+
+    def test_null_base_guards_the_whole_tree_without_writing_objects_or_applying_exceptions(self) -> None:
+        base = "0" * 40
+        self.assertEqual(self.run_guard(base), (0, ""))
+        repo = support.temp_git_repo(self.repo / "first")
+        (repo / "root.py").write_text("x = 1  # noqa\n")
+        (repo / "CONSTRAINTS.md").write_text(CONSTRAINTS + "| E1 | * | *.py | generated | replace |\n")
+        support.git(repo, "add", ".")
+        support.git(repo, "commit", "-q", "-m", "root")
+        (repo / "later.py").write_text("# TODO\n")
+        support.git(repo, "add", ".")
+        support.git(repo, "commit", "-q", "-m", "later")
+        (repo / "later.py").write_text("# TODO\nx = 1  # noqa\n")
+        (repo / "new.py").write_text("# FIXME\n")
+        objects = support.git(repo, "count-objects", "-v")
+        code, err = self.run_guard(base, repo)
+        self.assertEqual(code, 1, err)
+        self.assertIn("[silenced-checker] root.py:1", err)
+        self.assertIn("[unfinished-work] later.py:1", err)
+        self.assertIn("[silenced-checker] later.py:2", err)
+        self.assertIn("[unfinished-work] new.py:1", err)
+        self.assertEqual(support.git(repo, "count-objects", "-v"), objects)
+
     def test_repo_pointing_at_a_subdirectory_guards_the_whole_repository(self) -> None:
         self.write("src/new.py", "def later():\n    pass  # TODO\n")
         self.write("tests/test_app.py", "from app import total\n\n\ndef test_total():\n    assert total([1, 2]) == 3\n")
@@ -532,6 +567,39 @@ class FloorGuardRepoTest(unittest.TestCase):
             ("pyproject.toml", "[tool.coverage.report]\nfail_under = 80\n", "[tool.coverage.report]\nfail_under = 90\n", None),
             ("tox.ini", addopts, addopts.replace("=80", "=95"), None),
             ("jest.config.js", jest, jest.replace("branches: 80", "branches: 90"), None),
+        ])
+
+    def test_commented_out_thresholds_are_removals_but_old_comments_are_not_bounds(self) -> None:
+        report = "[tool.coverage.report]\nfail_under = 80\n"
+        opts = "[pytest]\naddopts = --cov --cov-fail-under=80\n"
+        jest = "module.exports = { coverageThreshold: { global: {\n  lines: 80,\n} } };\n"
+        loose = "[threshold-loosened] "
+        self.assert_config_rows([
+            ("pyproject.toml", report, report.replace("fail_under", "# fail_under"), loose + "pyproject.toml:2"),
+            ("pytest.ini", opts, opts.replace("addopts", "; addopts"), loose + "pytest.ini:2"),
+            ("jest.config.js", jest, jest.replace("lines:", "// lines:"), loose + "jest.config.js:2"),
+            ("jest.config.js", jest, "/*\n" + jest + "*/\n", loose + "jest.config.js:2"),
+            ("jest.config.js", jest.replace("80,", "80, // lines: 99"), jest.replace("80", "90"), None),
+            ("pyproject.toml", report.replace("80", "80 # fail_under = 99"), report.replace("80", "90"), None),
+        ])
+
+    def test_coverage_thresholds_follow_named_scopes_not_value_or_file_order(self) -> None:
+        jest = (
+            "module.exports = { coverageThreshold: {\n"
+            "  global: {\n    lines: %d,\n  },\n"
+            "  './src/**/*.js': {\n    lines: %d,\n  },\n} };\n"
+        )
+        tighter = 'module.exports = { coverageThreshold: { "./src/**/*.js": { lines: 75 }, global: { lines: 95 } } };\n'
+        inline = "export default { thresholds: { lines: 90, 'src/**': { lines: 70 } } };\n"
+        package = '{"jest":{"coverageThreshold":{\n"%s":{\n"lines":90},\n"%s":{\n"lines":70}}}}\n'
+        ini = "[testenv:unit]\ncommands = pytest --cov-fail-under=90\n[testenv:api]\ncommands = pytest --cov-fail-under=70\n"
+        loose = "[threshold-loosened] "
+        self.assert_config_rows([
+            ("jest.config.js", jest % (90, 70), jest % (70, 90), loose + "jest.config.js:3"),
+            ("vitest.config.ts", inline, inline.replace("70", "95").replace("90", "80"), loose + "vitest.config.ts:1"),
+            ("tox.ini", ini, ini.replace("70", "95").replace("90", "80"), loose + "tox.ini:2"),
+            ("package.json", package % ("global", "src/**"), package % ("src/**", "global"), loose + "package.json:5"),
+            ("jest.config.js", jest % (90, 70), tighter, None),
         ])
 
     def test_disabled_lint_rules_in_tool_configs_are_flagged(self) -> None:

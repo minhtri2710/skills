@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Flag diff moves that lower a repository's quality bar.
 
-Compares the working tree (staged, unstaged, and untracked files) against the
-merge base with ``--base``. Reports rule and location only, never line text, so
-a secret on a flagged line never reaches the transcript. A complete exception
+Compares staged, unstaged and untracked files against the merge base with
+``--base``, or the empty tree for 40 zeros. Reports rule and location only, never
+line text, so a secret never reaches the transcript. A complete exception
 row (id, rule or ``*``, path glob, reason, removal condition) in the merge base's
 CONSTRAINTS.md suppresses matching findings; a row added by the diff does not. An
 incomplete row is itself a finding.
@@ -15,9 +15,11 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import stat
 import subprocess
 import sys
 from collections import Counter, defaultdict
+from collections.abc import Iterator
 from fnmatch import fnmatch
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,15 +45,14 @@ SKIP = re.compile(
 )
 ASSERTION = re.compile(r"\b(expect|assert\w*|should)\b")
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*$|_test\.|\.(test|spec)\.")
-COVERAGE_CONFIGS = (
-    (
-        re.compile(r"(^|/)(pyproject\.toml|setup\.cfg|\.coveragerc|tox\.ini|pytest\.ini)$"),
-        re.compile(r"(?P<key>fail_under|--cov-fail-under)(?:\s*[=:]\s*|=|\s+)(?P<value>\d+(?:\.\d+)?)"),
-    ),
-    (
-        re.compile(r"(^|/)(jest\.config\.\w+|vitest\.config\.\w+|\.nycrc(\.\w+)?|\.c8rc(\.\w+)?|package\.json)$"),
-        re.compile(r"(?P<key>branches|functions|lines|statements)[\"']?\s*:\s*(?P<value>\d+(?:\.\d+)?)"),
-    ),
+PY_COVERAGE = re.compile(r"(^|/)(pyproject\.toml|setup\.cfg|\.coveragerc|tox\.ini|pytest\.ini)$")
+PY_THRESHOLD = re.compile(r"(fail_under|--cov-fail-under)(?:\s*[=:]\s*|\s+)(\d+(?:\.\d+)?)")
+JS_COVERAGE = re.compile(r"(^|/)(jest\.config\.\w+|vitest\.config\.\w+|\.nycrc(\.\w+)?|\.c8rc(\.\w+)?|package\.json)$")
+JS_METRICS = {"branches", "functions", "lines", "statements"}
+# Match quoted globs as a unit: /**/ inside a string is not a block comment.
+JS_TOKEN = re.compile(
+    r'''//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|'''
+    r"\d+(?:\.\d+)?|[\w$]+|\S", re.DOTALL,
 )
 ESLINT_CONFIG = re.compile(r"(^|/)(\.eslintrc(\.\w+)?|eslint\.config\.\w+)$")
 ESLINT_OFF = re.compile(r"[\"']?(?P<rule>[@\w/.-]+)[\"']?\s*:\s*\[?\s*[\"']?(?:off|0)[\"']?\s*(?=[,\]}]|$)")
@@ -62,12 +63,13 @@ TOML_KEY = re.compile(r"^\s*([\w.-]+)\s*=")
 TOML_TABLE = re.compile(r"^\s*\[\[?[\w. -]+\]\]?\s*(?:#.*)?$")
 QUOTED = re.compile(r"[\"']([^\"']+)[\"']")
 HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+NULL_OID = "0" * 40
 CONSTRAINTS = "CONSTRAINTS.md"
 EXCEPTION_ID = re.compile(r"E\d+")
 # Files whose removed lines raise findings. Lint configs are not here: deleting one is not flagged either.
 WATCHED_REMOVALS = (
     lambda path: Path(path).name == CONSTRAINTS,
-    *(files.search for files, _ in COVERAGE_CONFIGS),
+    PY_COVERAGE.search, JS_COVERAGE.search,
 )
 
 
@@ -241,23 +243,77 @@ def check_constraints(added: list[Line], removed: list[Line]) -> list[Finding]:
     return findings
 
 
-def check_thresholds(added: list[Line], removed: list[Line]) -> list[Finding]:
-    found: set[tuple[str, int]] = set()
-    for files, pattern in COVERAGE_CONFIGS:
-        old: dict[tuple[str, str], list[tuple[float, Line]]] = defaultdict(list)
-        new: dict[tuple[str, str], list[tuple[float, Line]]] = defaultdict(list)
-        for lines, into in ((removed, old), (added, new)):
-            for line in lines:
-                if files.search(line.path):
-                    for match in pattern.finditer(line.text):
-                        into[(line.path, match["key"])].append((float(match["value"]), line))
-        for key, before in old.items():
-            before.sort(key=lambda item: item[0])
-            after = sorted(new.get(key, []), key=lambda item: item[0])
-            if len(after) < len(before) or any(a[0] < b[0] for a, b in zip(after, before)):
-                where = after[0][1] if after else before[0][1]
-                found.add((where.path, where.number))
-    return [Finding("threshold-loosened", path, number) for path, number in sorted(found)]
+def _python_thresholds(lines: list[str]) -> Iterator[tuple[tuple[str, ...], float, int]]:
+    section = ""
+    for number, raw in enumerate(lines, 1):
+        text = re.split(r"[#;]", raw, maxsplit=1)[0].strip()
+        if text.startswith("[") and text.endswith("]"):
+            section = text[1:-1].strip()
+        for key, value in PY_THRESHOLD.findall(text):
+            yield (section, key), float(value), number
+
+
+def _js_thresholds(lines: list[str]) -> Iterator[tuple[tuple[str, ...], float, int]]:
+    text = "\n".join(lines)
+    scope: list[str] = []
+    previous = key = ""
+    number, pos = 1, 0
+    for match in JS_TOKEN.finditer(text):
+        token = match[0]
+        if token.startswith(("//", "/*")):
+            continue
+        number += text.count("\n", pos, match.start())
+        pos = match.start()
+        if token == "{":
+            scope.append(key)
+        elif token == "}" and scope:
+            scope.pop()
+        elif key in JS_METRICS and token[0].isdecimal():
+            yield (*scope, key), float(token), number
+        key = previous.strip("'\"") if token == ":" else ""
+        previous = token
+
+
+def _loosened(path: str, before: list[str], after: list[str]) -> list[Finding]:
+    scan = _python_thresholds if PY_COVERAGE.search(path) else _js_thresholds
+    old: dict[tuple[str, ...], list[tuple[float, int]]] = defaultdict(list)
+    new: dict[tuple[str, ...], list[tuple[float, int]]] = defaultdict(list)
+    for lines, into in ((before, old), (after, new)):
+        for key, value, number in scan(lines):
+            into[key].append((value, number))
+    found: set[int] = set()
+    for key, bounds in old.items():
+        current = sorted(new[key], reverse=True)
+        for i, (value, number) in enumerate(sorted(bounds, reverse=True)):
+            if i >= len(current):
+                found.add(number)
+            elif current[i][0] < value:
+                found.add(current[i][1])
+    return [Finding("threshold-loosened", path, number) for number in sorted(found)]
+
+
+def check_thresholds(added: list[Line], removed: list[Line], configs: dict[str, list[str]]) -> list[Finding]:
+    if not configs:
+        return []
+    # Scope headers and block comment delimiters can lie outside the hunks. Apply
+    # the patch to the base text rather than reopening paths or following links.
+    dropped: dict[str, set[int]] = defaultdict(set)
+    inserted: dict[str, dict[int, str]] = defaultdict(dict)
+    for line in removed:
+        if line.path in configs:
+            dropped[line.path].add(line.number)
+    for line in added:
+        if line.path in configs:
+            inserted[line.path][line.number] = line.text
+    findings: list[Finding] = []
+    for path in sorted(configs):
+        before = configs[path]
+        kept = (text for i, text in enumerate(before, 1) if i not in dropped[path])
+        new = inserted[path]
+        size = len(before) - len(dropped[path]) + len(new)
+        after = [new[i] if i in new else next(kept) for i in range(1, size + 1)]
+        findings.extend(_loosened(path, before, after))
+    return findings
 
 
 def _toml_key(lines: list[str], number: int) -> str | None:
@@ -347,6 +403,7 @@ def _check_changes(
     deleted: list[str],
     constraints: str,
     base_constraints: str,
+    configs: dict[str, list[str]],
     toml: dict[str, list[str]],
 ) -> list[Finding]:
     # Only exceptions already in the merge base count: a diff cannot excuse itself.
@@ -373,7 +430,7 @@ def _check_changes(
             first = next(l for l in removed if l.path == path and ASSERTION.search(l.text))
             findings.append(Finding("assertion-removed", path, first.number))
 
-    findings += check_thresholds(added, removed) + check_lint(added, removed, toml)
+    findings += check_thresholds(added, removed, configs) + check_lint(added, removed, toml)
     findings = [f for f in findings if not _excepted(f, exceptions)]
     findings += [Finding("exception-incomplete", CONSTRAINTS, n) for n in incomplete]
     return findings + check_constraints(added, removed)
@@ -434,10 +491,14 @@ def _leaves_watch(old: str, new: str) -> bool:
 
 
 def check(repo: Path, base: str) -> list[Finding]:
-    merge_base = _git(repo, "merge-base", base, "HEAD").strip()
+    if base == NULL_OID:
+        # Git knows the empty tree even when it has never been written.
+        baseline = _git_bytes(repo, "hash-object", "-t", "tree", "--stdin", stdin=b"").decode().strip()
+    else:
+        baseline = _git(repo, "merge-base", base, "HEAD").strip()
     # ponytail: --text makes git diff a real binary as text before the guard drops it; cost is time and memory on very large binaries.
-    added, removed = parse_diff(_git(repo, "diff-index", "-p", "--text", "--unified=0", "-M", merge_base, "--"))
-    deleted, renames, base_blobs = _raw_changes(_git(repo, "diff-index", "--raw", "-z", "-M", merge_base, "--"))
+    added, removed = parse_diff(_git(repo, "diff-index", "-p", "--text", "--unified=0", "-M", baseline, "--"))
+    deleted, renames, base_blobs = _raw_changes(_git(repo, "diff-index", "--raw", "-z", "-M", baseline, "--"))
     leaving = {old for old, new in renames.items() if _leaves_watch(old, new)}
     stays = {old: new for old, new in renames.items() if old not in leaving}
     named = {l.path for l in added + removed}
@@ -450,28 +511,33 @@ def check(repo: Path, base: str) -> list[Finding]:
     removed = [Line(stays.get(line.path, line.path), line.number, line.text) for line in removed if line.path not in leaving]
     for old in sorted(leaving):
         removed.extend(Line(old, i, t) for i, t in enumerate(_lines(_decode(blobs[base_blobs[old]])), start=1))
+    configs = {
+        path: _lines(_decode(blobs[base_blobs[path]]))
+        for path in {l.path for l in added + removed} & base_blobs.keys()
+        if PY_COVERAGE.search(path) or JS_COVERAGE.search(path)
+    }
     for name in _git(repo, "ls-files", "--others", "--exclude-standard", "-z").split("\0"):
         if not name:
             continue
         try:
             path = _fs_path(repo, name)
-            if path.is_symlink():
+            if not stat.S_ISREG(path.lstat().st_mode):
                 continue
             with open(path, "rb") as handle:
                 head = handle.read(8000)
                 if _is_binary(head):
                     continue
                 data = head + handle.read()
-        except OSError:
-            continue
+        except OSError as exc:
+            raise GuardError(f"cannot read {name}: {exc}") from exc
         added.extend(Line(name, i, t) for i, t in enumerate(_lines(_decode(data)), start=1))
     try:
         constraints = _decode((repo / CONSTRAINTS).read_bytes())
     except OSError:
         constraints = ""
     base_constraints = ""
-    if _git(repo, "ls-tree", "--name-only", merge_base, "--", CONSTRAINTS).strip():
-        base_constraints = _git(repo, "show", f"{merge_base}:{CONSTRAINTS}")
+    if base != NULL_OID and _git(repo, "ls-tree", "--name-only", baseline, "--", CONSTRAINTS).strip():
+        base_constraints = _git(repo, "show", f"{baseline}:{CONSTRAINTS}")
     toml: dict[str, list[str]] = {}
     for path in {l.path for l in added if RUFF_CONFIG.search(l.path)}:
         try:
@@ -479,12 +545,13 @@ def check(repo: Path, base: str) -> list[Finding]:
         except (UnicodeDecodeError, OSError) as exc:
             raise GuardError(f"cannot read {path}: {exc}") from exc
     return _check_changes(added=added, removed=removed, deleted=deleted,
-                          constraints=constraints, base_constraints=base_constraints, toml=toml)
+                          constraints=constraints, base_constraints=base_constraints, configs=configs, toml=toml)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--base", default="origin/main", help="ref whose merge base is compared (default: origin/main)")
+    parser.add_argument("--base", default="origin/main",
+                        help="ref for the merge base (default: origin/main), or 40 zeros for the empty tree")
     parser.add_argument("--repo", type=Path, default=Path.cwd(), help="a directory inside the repository (default: cwd)")
     args = parser.parse_args(argv)
     try:

@@ -29,7 +29,7 @@ class InteractiveInput(io.StringIO):
 class SecurityCheckTest(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self._tmp.name)
+        self.root = support.temp_git_repo(Path(self._tmp.name).resolve())
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.old_cwd = Path.cwd()
@@ -82,9 +82,6 @@ class SecurityCheckTest(unittest.TestCase):
         )
         payload = json.loads(output.read_text(encoding="utf-8"))
         return code, stdout, stderr, payload
-
-    def init_git(self) -> None:
-        support.temp_git_repo(self.root)
 
     def stage(self, relative: str, content: str) -> None:
         path = self.root / relative
@@ -154,7 +151,6 @@ class SecurityCheckTest(unittest.TestCase):
 
     def test_staged_scope_triggers_and_trip_all_paths(self) -> None:
         self.clean_fakes()
-        self.init_git()
         config = self.write_config([
             self.one_check(),
             self.one_check(name="trivy", category="dependencies"),
@@ -182,7 +178,6 @@ class SecurityCheckTest(unittest.TestCase):
         self.assertEqual(exclusive_exit.exception.code, 2)
 
     def test_staged_only_without_staged_file_exits_two(self) -> None:
-        self.init_git()
         code, stdout, stderr = support.run_main(security_check.main, ["--staged-only"])
         self.assertEqual(code, 2)
         self.assertEqual(stdout, "")
@@ -190,7 +185,6 @@ class SecurityCheckTest(unittest.TestCase):
 
     def test_always_on_secret_scope_with_staged_documentation(self) -> None:
         self.clean_fakes()
-        self.init_git()
         self.stage("docs/example.md", "synthetic-token-like-value-for-testing-only\n")
         output, markdown = self.report_paths()
         code, stdout, stderr = support.run_main(
@@ -257,6 +251,79 @@ class SecurityCheckTest(unittest.TestCase):
                 self.assertFalse(marker.exists())
                 self.assertFalse(output.exists())
 
+    def test_scanner_schema_errors_are_not_clean_even_when_json_parses(self) -> None:
+        cases = (
+            ("gitleaks", {"error": "unusable"}, 1),
+            ("gitleaks", [None], 0),
+            ("semgrep", {"results": [], "skipped_rules": [{"id": "synthetic"}]}, 0),
+            ("gitleaks", [], 1),
+            ("trivy", {"error": "missing database"}, 1),
+            ("trivy", {"Results": [{"Target": "app", "Vulnerabilities": {}}]}, 0),
+            ("bandit", {"results": [], "errors": [{"reason": "parse failed"}]}, 0),
+            ("semgrep", {"results": [], "errors": [{"type": "ParseError"}]}, 0),
+            ("cargo-audit", {"vulnerabilities": {"found": True, "count": 1, "list": []}}, 0),
+        )
+        for name, report, status in cases:
+            with self.subTest(scanner=name, report=report):
+                self.write_fake(name, f"printf '%s\\n' '{json.dumps(report)}'\nexit {status}\n")
+                config = self.write_config([self.one_check(name=name)])
+                code, _, _, payload = self.run_with_reports(config, "--all", "--allow-missing-tools")
+                self.assertEqual(code, 2)
+                self.assertEqual(payload["checks"][0]["status"], "Not-Assessed")
+
+    def test_trivy_omits_empty_collections(self) -> None:
+        config = self.write_config([self.one_check(name="trivy", category="dependencies")])
+        for report in ({"SchemaVersion": 2, "ArtifactType": "filesystem"}, {"Results": [{"Target": "app"}]}):
+            with self.subTest(report=report):
+                self.write_fake("trivy", f"printf '%s\\n' '{json.dumps(report)}'\n")
+                code, _, _, payload = self.run_with_reports(config, "--all")
+                self.assertEqual(code, 0)
+                self.assertEqual(payload["checks"][0]["status"], "Assessed")
+
+    def test_partial_scan_keeps_findings_but_cannot_pass(self) -> None:
+        partial = {"results": [{"path": "app.py", "extra": {"severity": "ERROR"}}], "errors": [{}]}
+        self.write_fake("semgrep", f"printf '%s\\n' '{json.dumps(partial)}'\n")
+        config = self.write_config([self.one_check(name="semgrep", category="static")])
+        code, _, _, payload = self.run_with_reports(config, "--all")
+        self.assertEqual(code, 2)
+        self.assertEqual([f["severity"] for f in payload["findings"]], ["HIGH", "INFO"])
+
+    def test_failed_index_lookup_does_not_run_history_scan(self) -> None:
+        self.stage("README.md", "pending\n")
+        (self.root / ".git/index").write_bytes(b"incomplete index")
+        self.write_fake("gitleaks", "touch history-ran\nprintf '[]\\n'\n")
+        config = self.write_config([self.one_check()])
+        code, _, _ = support.run_main(security_check.main, ["--config", str(config)])
+        self.assertEqual(code, 2)
+        self.assertFalse((self.root / "history-ran").exists())
+        self.assertEqual(self.run_with_reports(config, "--all")[0], 0)
+        self.assertTrue((self.root / "history-ran").exists())
+
+    def test_report_replaces_a_hard_link_without_changing_its_other_name(self) -> None:
+        self.clean_fakes()
+        config = self.write_config([self.one_check()])
+        victim = self.root / "kept"
+        victim.write_text("preserve\n")
+        self.report_paths()[0].hardlink_to(victim)
+        self.assertEqual(self.run_with_reports(config)[0], 0)
+        self.assertEqual(victim.read_text(), "preserve\n")
+
+    def test_linked_report_and_parent_do_not_redirect_writes(self) -> None:
+        self.clean_fakes()
+        config = self.write_config([self.one_check()])
+        victim = self.root / "kept"
+        victim.write_text("preserve\n")
+        (self.root / "link").symlink_to(victim)
+        (self.root / "parent").symlink_to(self.root, target_is_directory=True)
+        for dest in ("link", "parent/kept"):
+            with self.subTest(dest=dest):
+                code, _, _ = support.run_main(security_check.main, [
+                    "--config", str(config), "--all", "--output", "report.json", "--markdown", dest,
+                ])
+                self.assertEqual(code, 2)
+                self.assertEqual(victim.read_text(), "preserve\n")
+                self.assertFalse((self.root / "report.json").exists())
+
     def test_malformed_output_and_timeout_are_not_green(self) -> None:
         self.write_fake("gitleaks", "printf '%s\\n' 'RAW-SCANNER-OUTPUT'\n")
         config = self.write_config([self.one_check()])
@@ -300,7 +367,6 @@ class SecurityCheckTest(unittest.TestCase):
 
     def test_all_runs_every_configured_check_for_staged_docs(self) -> None:
         self.clean_fakes()
-        self.init_git()
         self.stage("docs/example.md", "synthetic-token-like-value-for-testing-only\n")
         config = self.write_config(
             [
@@ -421,7 +487,6 @@ class SecurityCheckTest(unittest.TestCase):
                 self.assertEqual(payload["findings"][0]["severity"], "UNKNOWN")
 
     def test_default_config_stages_gitleaks_blobs_and_full_scan_reads_history(self) -> None:
-        self.init_git()
         self.stage("README.md", "synthetic\n")
         self.write_fake(
             "gitleaks",
@@ -449,7 +514,6 @@ class SecurityCheckTest(unittest.TestCase):
                 self.assertEqual("--pre-commit" in argv, expected)
 
     def test_default_config_from_subdirectory_is_refused_when_repo_has_one(self) -> None:
-        self.init_git()
         self.clean_fakes()
         (self.root / "security").mkdir()
         (self.root / "security" / "security-tools.json").write_text(
