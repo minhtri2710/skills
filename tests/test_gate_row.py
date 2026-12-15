@@ -448,6 +448,25 @@ class GateRowTest(unittest.TestCase):
         ]), 1)
         self.assertIn("requires expiry= field", self.err.getvalue())
 
+    def test_timestamp_expiry_cannot_be_mistaken_for_a_named_event(self):
+        for n, expiry in enumerate(("2020-01-01T00:00:00.000Z", "2020-01-01T00:00:00+00:00"), 1):
+            with self.subTest(expiry=expiry):
+                self.assertEqual(self.append_standing_delegation("--expiry", expiry), 0, self.err.getvalue())
+                self.assertEqual(self.append("--under", f"G{n}", "--words", "seat", "--quote", "merged"), 1)
+                self.assertIn("expired", self.err.getvalue())
+        before = self.ledger.read_bytes()
+        for expiry in ("2020-13-31T00:00:00Z", "2020-01-01T00:00", "2021-01-01T12:00:00+05:00"):
+            with self.subTest(expiry=expiry):
+                self.assertEqual(self.append_standing_delegation("--expiry", expiry), 1)
+                self.assertIn("expiry", self.err.getvalue())
+                self.assertEqual(self.ledger.read_bytes(), before)
+
+    def test_replay_rejects_malformed_expiry_even_before_the_grant_is_used(self):
+        self.assertEqual(self.append_standing_delegation(), 0)
+        bad = self.last_row().replace("until the Human's next message", "2026-02-30T12:00:00Z")
+        with self.assertRaisesRegex(gate_row.RowError, "expiry"):
+            gate_row.validate_ledger([bad], self.repo)
+
     def test_standing_delegation_accepts_a_dialog_selected_option(self):
         self.assertEqual(self.append_standing_delegation(
             "--channel", "supervisor-relay:dialog", "--words", "selected",
@@ -1133,6 +1152,53 @@ class GateRowTest(unittest.TestCase):
     def push(self, base: str, *extra: str) -> int:
         return self.append("--kind", "push", "--push", "--push-base", base, "--boundary", ".", *extra)
 
+    def test_push_cannot_skip_unpublished_parent_on_new_or_existing_branch(self):
+        base = self.feature_with_origin()
+        unpushed = self.rev("HEAD~1")
+        self.assertEqual(self.append_review(unpushed), 0)
+        for existing in (False, True):
+            if existing:
+                support.git(self.repo, "push", "-q", "origin", f"{base}:refs/heads/feat")
+            before = self.remote_refs()
+            rows = self.ledger.read_bytes()
+            self.assertEqual(self.push(unpushed), 1)
+            self.assertIn("--push-base", self.err.getvalue())
+            self.assertEqual(self.remote_refs(), before)
+            self.assertEqual(self.ledger.read_bytes(), rows)
+
+    def test_new_stack_can_start_on_a_published_parent(self):
+        self.feature_with_origin()
+        parent = self.rev("HEAD~1")
+        support.git(self.repo, "push", "-q", "origin", f"{parent}:refs/heads/lower")
+        self.assertEqual(self.append_review(parent), 0)
+        self.assertEqual(self.push(parent), 0, self.err.getvalue())
+        self.assertEqual(self.remote_refs()["refs/heads/feat"], self.rev("HEAD"))
+        self.assertEqual(self.check_last(), 0, self.err.getvalue())
+
+    def test_push_refuses_stale_product_line_and_different_push_destination(self):
+        base = self.feature_with_origin()
+        self.assertEqual(self.append_review(base), 0)
+        support.git(self.repo, "update-ref", "refs/remotes/origin/main", self.rev("HEAD"))
+        self.assertEqual(self.push(base), 1)
+        self.assertNotIn("refs/heads/feat", self.remote_refs())
+        support.git(self.repo, "update-ref", "refs/remotes/origin/main", base)
+        other = support.temp_git_repo(self.tmp / "other.git", bare=True)
+        support.git(self.repo, "remote", "set-url", "--push", "origin", str(other))
+        self.assertEqual(self.push(base), 1)
+        self.assertEqual(support.git(other, "for-each-ref"), "")
+        self.assertNotIn("refs/heads/feat", self.remote_refs())
+
+    def test_zero_base_checks_root_and_all_descendants_before_feature_publication(self):
+        base = self.feature_with_origin()
+        self.assertEqual(self.append_review(base), 0)
+        self.assertEqual(self.append("--kind", "push", "--push", "--push-base", gitops.NULL_OID,
+                                     "--boundary", "f1.txt", "--boundary", "f2.txt"), 1)
+        self.assertIn("f0.txt", self.err.getvalue())
+        self.assertNotIn("refs/heads/feat", self.remote_refs())
+        self.assertEqual(self.append_review(gitops.NULL_OID), 0)
+        self.assertEqual(self.push(gitops.NULL_OID), 0, self.err.getvalue())
+        self.assertIn("count=3", self.last_row())
+
     def test_push_checks_the_row_then_pushes_only_the_named_branch_at_its_head(self):
         base = self.feature_with_origin()
         self.assertEqual(self.append_review(base), 0)
@@ -1263,7 +1329,7 @@ class GateRowTest(unittest.TestCase):
         self.addCleanup(support.kill_recorded, hook_pid)
         self.assertEqual(self.append_review(base), 0)
         started = lambda: hook_pid.is_file() and hook_pid.read_text().endswith("\n")
-        with support.limit_starts_when("communicate", started), support.outer_bound(90, "gate_row push"):
+        with support.limit_starts_when("communicate", started, command="push"), support.outer_bound(90, "gate_row push"):
             self.assertEqual(self.push(base, "--push-seconds", "1"), 1)
         self.assertIn(f"git push origin {self.rev('HEAD')}:refs/heads/feat passed its 1s limit; its process "
                       "group was killed and no row was written", self.err.getvalue())

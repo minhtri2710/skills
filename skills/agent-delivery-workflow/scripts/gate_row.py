@@ -205,6 +205,25 @@ def field_text(name: str, value: str | None) -> str:
     return value
 
 
+def expiry_time(value: str) -> datetime | None:
+    if value.startswith("until ") and value[6:].strip():
+        return None  # The seat records the named event with a resolving row.
+    match = re.fullmatch(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?(?:Z|\+00:00)", value)
+    if match:
+        try:
+            fraction = (match[2] or "").ljust(6, "0")
+            return datetime.fromisoformat(f"{match[1]}.{fraction}+00:00")
+        except ValueError:
+            pass
+    raise RowError("expiry= must be a UTC timestamp or 'until <named event>'")
+
+
+def parse_expiry(field: str) -> str:
+    value = field_text("expiry", value_of(field))
+    expiry_time(value)
+    return value
+
+
 def parse_resolves(field: str) -> tuple[str, ...]:
     value = value_of(field)
     ids = value.split(",")
@@ -296,7 +315,7 @@ FIELDS = (
     Field("who", text_of("who"), "standing-delegation", True, flag="--who"),
     Field("scope", text_of("scope"), "standing-delegation", True, flag="--scope"),
     Field("conditions", text_of("conditions"), "standing-delegation", True, flag="--conditions"),
-    Field("expiry", text_of("expiry"), "standing-delegation", True, flag="--expiry"),
+    Field("expiry", parse_expiry, "standing-delegation", True, flag="--expiry"),
     Field("finding", parse_finding, "repair-grant", True, flag="--finding"),
     Field("archive", shaped(SHA256_RE, "a 64-character lowercase hex archive="), "cutover", True),
     Field("prev_hash", shaped(SHA256_RE, "a 64-character lowercase hex prev_hash=")),
@@ -559,14 +578,18 @@ def read_ledger_state(ledger: Path, repo: Path) -> "LedgerState":
 
 def reviewed_unpushed(state: "LedgerState", repo: Path) -> set[str]:
     """Commits not pushed, covered by a review PASS or self-check, and named by no open push-gate row."""
+    if not state.reviews:
+        return set()
     tips = open_push_gate_tips(state, repo)
     head = git(repo, "rev-parse", "HEAD")
-    try:
-        exclude = [git(repo, "rev-parse", "--verify", "@{upstream}")]
-    except gitops.GitError:
-        exclude = ["--remotes"]
-    unpushed = set(git(repo, "rev-list", head, "--not", *exclude, *tips).splitlines())
-    return state.covered_by_reviews(repo, unpushed) & unpushed
+    pending = set(git(repo, "rev-list", head, "--not", *tips).splitlines())
+    reviewed = state.covered_by_reviews(repo, pending) & pending
+    if not reviewed or "origin" not in git(repo, "remote").splitlines():
+        return reviewed
+    default, heads = origin_heads(repo)
+    branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+    published = {heads[name] for name in (branch, default) if name in heads}
+    return reviewed.intersection(git(repo, "rev-list", head, "--not", *published).splitlines())
 
 
 def select_deployed_head(ledger: Path, skill: str, repo: Path) -> tuple[str, str, str]:
@@ -604,8 +627,12 @@ def parse_row(text: str) -> Row:
     kind = tagged(kind_field, "kind", KIND_RE)
     rule = kind_rule(kind)
     status = tagged(status_field, "status", STATUS_RE)
-    if not ISO_RE.fullmatch(when):
-        raise RowError(f"time {when!r} is not an ISO UTC timestamp")
+    try:
+        if not ISO_RE.fullmatch(when):
+            raise ValueError
+        datetime.fromisoformat(when[:-1])
+    except ValueError:
+        raise RowError(f"time {when!r} is not an ISO UTC timestamp") from None
     head = BRANCH_HEAD_RE.fullmatch(head_field)
     if not head:
         raise RowError(f"field {head_field!r} is not <branch>@<head>")
@@ -740,14 +767,15 @@ class LedgerState:
                 raise RowError(
                     f"resolves={target} closes a Human gate: it needs words=human or words=selected, or under=")
 
-    def require_in_force(self, target: str, when: str) -> None:
+    def require_in_force(self, target: str, when: datetime) -> None:
         if self.kinds.get(target) != "standing-delegation":
             raise RowError(f"under={target} is not an earlier kind=standing-delegation row")
         index = self.standing[target]
         if self.resolved_at.get(target, -1) > index:
             raise RowError(f"under={target} refused: the delegation is revoked")
         expiry = self.parsed[index].expiry
-        if ISO_RE.fullmatch(expiry) and when >= expiry:
+        deadline = expiry_time(expiry)
+        if deadline is not None and when >= deadline:
             raise RowError(f"under={target} refused: the delegation expired at {expiry}")
 
     def require_repair_progress(self, finding: str) -> None:
@@ -862,7 +890,40 @@ def parse_push_seconds(raw: str) -> int:
     return int(raw)
 
 
-def push_head(repo: Path, branch: str, head: str, seconds: int) -> str:
+def origin_heads(repo: Path) -> tuple[str | None, dict[str, str]]:
+    output = git(repo, "ls-remote", "--symref", "origin", "HEAD", "refs/heads/*", timeout=PUSH_TIMEOUT_S)
+    default = None
+    heads = {}
+    for line in output.splitlines():
+        value, sep, ref = line.partition("\t")
+        if ref == "HEAD":
+            if value.startswith("ref: refs/heads/"):
+                default = value.removeprefix("ref: refs/heads/")
+        elif sep and ref.startswith("refs/heads/") and gitops.SHA_RE.fullmatch(value):
+            heads[ref.removeprefix("refs/heads/")] = value
+        else:
+            raise RowError("cannot read origin's branch tips")
+    return default, heads
+
+
+def require_push_base(repo: Path, branch: str, product: str, base: str) -> None:
+    # Query the destination the push will actually update, not an independent fetch mirror.
+    fetch = git(repo, "remote", "get-url", "origin")
+    if git(repo, "remote", "get-url", "--push", "--all", "origin").splitlines() != [fetch]:
+        raise RowError("git push refused: origin must have one matching fetch and push destination")
+    default, heads = origin_heads(repo)
+    if default != product or heads.get(product) != commit_of(repo, f"refs/remotes/origin/{product}"):
+        raise RowError("git push refused: origin/HEAD is stale or unverified; fetch and verify the product line")
+    if branch in heads:
+        if heads[branch] != base:
+            raise RowError("git push refused: --push-base must match the current destination tip")
+    elif base not in heads.values() and base != gitops.NULL_OID:
+        # A branch cut from an older product-line tip may still be unmerged.
+        if not gitops.is_ancestor(repo, base, heads[product], run=git):
+            raise RowError("git push refused: --push-base is not published on origin")
+
+
+def push_head(repo: Path, branch: str, head: str, base: str, seconds: int) -> str:
     checked_out = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
     if branch != checked_out:
         raise RowError(f"--push refused: {branch} is not the checked-out branch {checked_out}")
@@ -880,6 +941,7 @@ def push_head(repo: Path, branch: str, head: str, seconds: int) -> str:
             f"--push refused: {branch} is not a feature branch; the product line "
             f"{product} moves only by merge"
         )
+    require_push_base(repo, branch, product.split("/", 1)[1], base)
     refspec = f"{head}:refs/heads/{branch}"
     proc = subprocess.Popen(
         ["git", "-C", str(repo), "push", "--no-follow-tags", "--recurse-submodules=no", "origin", refspec],
@@ -1048,11 +1110,11 @@ def build(request: RowRequest, repo: Path, state: LedgerState,
         f'quote="{quote}"',
     ]
     row = " | ".join(fields)
-    check(row, repo, state)
+    check(row, repo, state, now=datetime.now(timezone.utc))
     return row
 
 
-def check(text: str, repo: Path, state: LedgerState) -> None:
+def check(text: str, repo: Path, state: LedgerState, *, now: datetime | None = None) -> None:
     row = parse_row(text)
     if state.rows and row.when < state.last_when:
         raise RowError(
@@ -1078,7 +1140,7 @@ def check(text: str, repo: Path, state: LedgerState) -> None:
     if row.under is not None:
         if row.words != "seat":
             raise RowError(f"under={row.under} records the seat's own decision and requires words=seat")
-        state.require_in_force(row.under, row.when)
+        state.require_in_force(row.under, now or datetime.fromisoformat(row.when[:-1] + "+00:00"))
     if row.finding is not None:
         state.require_repair_progress(row.finding)
 
@@ -1175,7 +1237,7 @@ def append_row(ledger: Path, repo: Path, request: RowRequest, push_seconds: int 
                 if request.record == "reconstruction":
                     raise RowError("--push is a timely act: it cannot be combined with --record reconstruction")
                 build(request, repo, state, target, landed=False)
-                pushed = push_head(repo, *target, push_seconds)
+                pushed = push_head(repo, *target, request.push_base, push_seconds)
             row = build(request, repo, state, target)
             if before and not before.endswith("\n"):
                 handle.seek(0, 2)
@@ -1216,8 +1278,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--who", help="the delegate named by a standing-delegation row")
     parser.add_argument("--scope", help="the delegated scope")
     parser.add_argument("--conditions", help="the delegation conditions")
-    parser.add_argument("--expiry", help="the granting Human's expiry; an ISO-8601 UTC timestamp "
-                        "is enforced by --under")
+    parser.add_argument("--expiry", help="UTC YYYY-MM-DDTHH:MM:SS[.ffffff]Z (+00:00 also accepted) "
+                        "or until <named event>")
     parser.add_argument("--finding", help="the repair-grant finding identity")
     parser.add_argument("--skill", dest="skills", action="append", default=[],
                         help="top-level skill deployed; repeat for each exact target")
@@ -1227,8 +1289,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--head", help="the row head as <branch>@<full 40-hex commit SHA>; "
                         "a past head is timely when its kind is marked timely_at_ancestor in "
                         "KINDS and it is an ancestor of HEAD, otherwise use --record reconstruction")
-    parser.add_argument("--push-base", help="the push base — the remote tip the stack lands on "
-                        "under batching, not the intake merge-base; the head is derived")
+    parser.add_argument("--push-base", help="current origin branch tip; for a new branch, a published stack tip, "
+                        "product-line ancestor or 40 zeros for all history")
     parser.add_argument("--review-base", help="the base of the reviewed range on a kind=review "
                         "row; the head is HEAD and the range is what a stacked push is checked against")
     parser.add_argument("--push", action="store_true",

@@ -109,6 +109,29 @@ class CloseoutCheckTest(unittest.TestCase):
         self.assertIn("gate ledger could not be checked:", result.findings[0])
         self.assertIn(f"count=2 but {base}..{tip} carries 1 commits", result.findings[0])
 
+    def test_publication_is_not_the_configured_upstream_or_a_cached_tip(self):
+        repo, git = self.canonical, support.git
+        origin = support.temp_git_repo(Path(self.tmp.name) / "origin.git", bare=True)
+        git(repo, "remote", "add", "origin", str(origin))
+        git(repo, "push", "-q", "origin", "main")
+        base = git(repo, "rev-parse", "HEAD")
+        git(repo, "commit", "--allow-empty", "-qm", "reviewed")
+        git(repo, "switch", "-qc", "feat", "--track", "main")
+        tip = git(repo, "rev-parse", "HEAD")
+        self.fake.remove("w1:p3")
+        self.fake.remove("w1:p4")
+        self.ledger.write_text(
+            f"G1 | 2026-09-28T00:00:00Z | kind=review | feat@{tip} | "
+            f"status=recorded:review-pass | record=timely | review={base}..{tip} count=1 | "
+            'words=seat | note=review passed | quote="PASS"\n'
+        )
+        self.assertIn(tip, self.closeout().findings[0])
+        git(repo, "branch", "--set-upstream-to=origin/main")
+        git(repo, "push", "-q", "origin", "feat")
+        self.assertTrue(self.closeout().passed)
+        git(origin, "update-ref", "-d", "refs/heads/feat")
+        self.assertIn(tip, self.closeout().findings[0])
+
     def test_reviewed_unpushed_commit_needs_an_open_push_gate(self):
         temp = Path(self.tmp.name) / "d4"
         repo = temp / "repo"

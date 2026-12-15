@@ -6,7 +6,7 @@ also holds:
 
     never_run(*allowed)    in setUpModule: subprocess.run and subprocess.Popen refuse any command whose
                            argv[0] (or its basename) is not listed, and git sees no global or system config
-    limit_starts_when(method, ready)
+    limit_starts_when(method, ready, ...)
                            a production limit counts from the command's start; hold it until `ready()` so a
                            slow start on a loaded machine cannot spend it before the command is up
     outer_bound(seconds, what)
@@ -80,15 +80,17 @@ def guarded(*allowed: str) -> Iterator[None]:
 
 
 @contextlib.contextmanager
-def limit_starts_when(method: str, ready: Callable[[], object]) -> Iterator[None]:
+def limit_starts_when(
+    method: str, ready: Callable[[], object], *, command: str | None = None,
+) -> Iterator[None]:
     """Make the production limit of Popen.`method` ("wait" or "communicate") count from when `ready()` holds.
 
-    A call that carries a timeout first waits, up to 60s, for `ready()`; the timeout then runs as written.
+    A matching command with a timeout first waits up to 60s for `ready()`; its timeout then runs as written.
     """
     real = getattr(_REAL_POPEN, method)
 
     def held(self: subprocess.Popen, *args: Any, timeout: float | None = None, **kwargs: Any) -> Any:
-        if timeout is not None:
+        if timeout is not None and (command is None or command in self.args):
             deadline = time.monotonic() + 60
             while not ready():
                 if time.monotonic() > deadline:
