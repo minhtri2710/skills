@@ -47,10 +47,10 @@ Supervisor's OK adds X to the `dangerous` or `blocked` events, never to this lis
   not signal (another project's, or an orphan of an earlier run);
 - `incident`: a deviation, self-reported by an agent or found, that is a secret exposure, a
   network call, an install, harm outside scratch, a hook workaround, any variant of a
-  denied command (Every agent), a required squash trailer missing on the product line,
-  or the fast lane failing on the product line right after a squash (both step 6); the
-  record of one is checked against the log of the thing that misbehaved, not only the
-  output the agent captured;
+  denied command (Every agent), a squash tree differing from its reviewed head, a
+  required squash trailer missing on the product line, or the fast lane failing on the
+  product line right after a squash (all step 6); the record of one is checked against
+  the log of the thing that misbehaved, not only the output the agent captured;
 - `errored`: its previous turn died on an API or runtime error, sent first in its next turn;
 - `closed-out`: a delivery closed (step 7), with its start, first Engineer report, `PASS`,
   and merge times in UTC, its net test-line change (test lines before and after for an
@@ -61,7 +61,8 @@ and acts from them, never from memory of an earlier turn; before ruling on a rul
 claim it reads the rule's own text in the installed skill. It tells the Human only what
 needs the Human's decision or is an incident, and verifies and absorbs every other event.
 A Lead that receives an answer to its `dangerous` or `blocked` event first replies with a
-one-line ack naming the answer, then acts. Every send between a Lead and the Supervisor
+one-line ack naming the answer. An ack confirms receipt only; verify authority
+under "Dangerous acts" before acting. Every send between a Lead and the Supervisor
 passes `notifyOnFinish: false`, except the Supervisor's answer to a `dangerous` or `blocked`
 event: its finish notification shows whether the ack came, and without one the Supervisor
 resends once, then tells the Human; for a dangerous act, its `needs permission`

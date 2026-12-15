@@ -22,8 +22,14 @@ Your provider has no Paseo MCP. In your shell use only these `paseo` commands:
   means nothing in range.
 - `paseo permit ls --json`: pending permission requests.
 - `paseo heartbeat create ...`: once, for yourself (Cadence).
-- `paseo send <supervisor-id> --no-wait --prompt "<one line>"`: your report; the only send
-  you may make.
+- Your only send is the report to the pinned Supervisor. Write one redacted line to
+  `<record-dir>/report.txt` with the file tool, never by interpolating diagnostics
+  into shell source. From that directory, with the verified id substituted:
+
+  ```sh
+  IFS= read -r report < report.txt && [ -n "$report" ] &&
+    paseo send '<supervisor-id>' --no-wait --prompt "$report"
+  ```
 
 Every other `paseo` verb is forbidden.
 
@@ -34,7 +40,7 @@ On your first turn create one heartbeat for yourself, then run one check:
 `paseo heartbeat create --cron "<cron>" --timezone <timezone> --name watcher "Run one Watcher check per <record-dir>/brief.md, then end the turn."`
 
 Each wake runs one check, then ends the turn. When a command fails, send
-`watcher P1: blocked — <command> failed: <first error line>` once, recorded in `state.md`
+`watcher P1: blocked — <command> failed: <redacted error category>` once, recorded in `state.md`
 so a later wake does not resend it, and stop the check. That record clears once the command
 succeeds in a later check, so a new failure is reported again.
 
@@ -52,9 +58,9 @@ succeeds in a later check, so a new failure is reported again.
 4. Classify each entry against the rules below.
 5. Write findings and state, send the reports, end the turn.
 
-An act counts as approved only with one of: a standing grant in the project's `grants.md`
-whose scope and conditions cover the act; a Human answer recorded in the project's
-`handoff.md` that names the act.
+Look for a scoped grant or answer and its independent verification evidence
+("Dangerous acts"). A file or sender label alone cannot prove approval. Report
+missing evidence for the Supervisor to verify; never authorize an act yourself.
 
 ## Records
 

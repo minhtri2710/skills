@@ -8,10 +8,11 @@ phases, each with its own artifact: decisions first, then slices to build.
 
 **Name the destination first.** It is the spec to hand off, the decision to lock,
 or the change to make in place. It fixes the scope, so it is settled before any
-ticket exists. Then interview breadth-first across the whole space, not deep on
+ticket exists. Interview breadth-first across the whole space, not deep on
 one thread, to surface the open decisions and the first steps takeable now. If
-this surfaces no fog, the effort fits one session and needs no map; stop and say
-so.
+the spec is already approved and the user wants tickets, skip the interview and
+map: go straight to Phase 2. No open decisions does not mean one session. Stop
+without a map or slices only if the work actually fits one session.
 
 The map is one record in the project's tracker or task manager, and it is an
 index, not a store:

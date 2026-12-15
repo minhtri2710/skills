@@ -24,8 +24,12 @@ and never infer a metric from reading code.
 ## 2. Identify the bottleneck
 
 Name the specific cause from the measurement before changing code. For a slow
-query, capture `EXPLAIN ANALYZE` before the fix as the baseline and read it: a
-sequential scan where an index was expected,
+query, start with a non-executing plan (PostgreSQL `EXPLAIN`, not `ANALYZE`).
+`EXPLAIN ANALYZE` executes the statement. For writes, volatile functions or
+unknown effects, measure only on an authorized, isolated copy with external
+effects contained; rollback cannot undo sequence advances or external sends.
+Otherwise report estimates, not timings. Look for a sequential scan where an
+index was expected,
 estimated rows off by an order of magnitude (stale statistics), or a sort node
 above the scan (the index covers the filter but not the order). Index the query's
 shape, equality columns before range or sort columns. An index will not help
@@ -50,7 +54,8 @@ single change can claim.
 
 ## 4. Re-measure, then keep or revert
 
-Re-run the baseline command under the same conditions and budget, and compare the
+Recheck authorization and reset the fixture before each repeat. Use the same
+conditions and budget as the baseline, and compare the
 delta against the variance, not only the mean.
 
 | Result | Action |

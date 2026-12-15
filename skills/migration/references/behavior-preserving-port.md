@@ -94,8 +94,12 @@ Ends when every fault seen has its entry and each grave one has the user's answe
 
 ## 6. Compare and read
 
-Where you can run the original, run both on inputs drawn from the entries, a few
-per entry, and compare the outputs; a comparison not run is reported as not run.
+Run both versions on the same cases from each entry, starting each run from
+independently reset, equivalent fixtures. Isolate files, databases, queues and
+clocks. Capture intended sends in a local sink; never replay against a shared
+or external target without explicit permission for that target and each effect.
+Compare outputs, state changes and captured sends. Where safe, equivalent runs
+are impossible, report the affected behavior unverified.
 Then read the result once as a reader fluent in the target would: remove anything
 that reader would flag as a habit of the original's platform, or justify it by an
 entry; where the target is much larger than its original, read it for parts no

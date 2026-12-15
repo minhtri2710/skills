@@ -165,8 +165,11 @@ that must show a refusal, a profile that must be written, a directory that must 
 and a failed check stops the lane before the launch that precondition guards, since a
 precondition set up outside the script is lost when the script is copied.
 
-A lane is green at a SHA when its output shows it passing there, or at an earlier SHA
-whose diff to this one touches no path the lane reads. A lane is not green at a SHA
+A lane is green at a SHA when its output shows it passing there. Carry an earlier
+pass only with evidence that all its inputs are unchanged. For tree-only inputs
+compare every path the lane reads, including configuration. For history, index,
+commit identity, environment or external state, prove those inputs unchanged too
+or rerun. An empty endpoint diff can hide an added then removed file in history. A lane is not green at a SHA
 while any run of it there failed and that failure has no diagnosis in the record: an
 intermittent failure, or one the change did not cause, is diagnosed from the failing
 run's own logs, a green rerun alone closes nothing, the fix for one the change did not
@@ -174,7 +177,7 @@ cause is split into a delivery of its own, and the failing run's output goes to 
 Reviewer with the rest. The Reviewer checks and states these conditions in its verdict,
 and a lane that fails them runs again. A `PASS` needs every lane green at its SHA. A
 figure measured at an earlier head is stated with that head; it is given as a later
-head's only when the diff between the two touches no path the measurement reads, else
+head's only under the same input rule, else
 the later head's figure comes from a new measurement. A Reviewer whose review spans more
 files than one context holds reports a table naming who read each file (itself or a
 named read-only subagent); a `PASS` without it is no `PASS`. A lane that reads a path
@@ -223,7 +226,7 @@ Done when a `PASS` names the SHA it covers.
 ## 6. Merge
 
 The Lead pushes the delivery's branch, opens or updates its PR, and squash-merges it
-once a `PASS` names that PR's head, CI is green on that head where the project runs CI,
+pinned to the exact PR head named by a `PASS`, once CI is green on that head where the project runs CI,
 where the merge is on the "Dangerous acts" list, that merge's answer, asked after the
 `PASS`, has arrived, and the head needs no product-line merge: none of the PR's changed
 files (`git diff --no-renames --name-only <merge-base> <PR head>`) changed on the product
@@ -232,21 +235,23 @@ line head>`), so a renamed file counts under its old and its new path, and
 `git merge-tree --write-tree <product line head> <PR head>` reports no conflict, both
 read after a fetch right before each merge and again for every other open head after
 each merge of its own, their output written to the record (a forge accepting the merge
-is no proof). A head next in a stack that changes a file the head merged just before it
+is no proof). If either tip moves, restart the checks. A head next in a stack that changes a file the head merged just before it
 changed always takes the product line, even when `merge-tree` is clean.
 
 When the head needs a product-line merge, the Lead merges the product line into the
 branch (a figure measured before the merge: step 5), never rebasing a pushed branch, and
-the new head is reviewed again: a `PASS` covers only the head it names. When the new
-head's tree equals the reviewed head's, the lanes carry under step 5's carry rule and
-that review may be short, confirming the equal tree and an unchanged own diff, but it is
-never skipped. This step alone decides whether a head must take the product line: a
+the new head is reviewed again: a `PASS` covers only the head it names, so every new SHA
+needs a fresh verdict, even for an equal tree. When the new head's tree equals the
+reviewed head's, only the lanes carry, under step 5's carry rule, and that review may be
+short, confirming the equal tree and an unchanged own diff, but it is never skipped. This step alone decides whether a head must take the product line: a
 Reviewer judges the head it is given and never fails it only for lacking the product
 line's current head.
 
 A squash of a head that did not take the product line lands a tree no lane ran on: a
 change on the product line can break the PR's code in a file the PR did not touch (a
-function renamed there and still called here). Right after such a merge, the Lead runs
+function renamed there and still called here). Right after any merge, the Lead verifies
+the landed tree against the pinned reviewed head, a mismatch being an `incident`; after
+such a merge it also runs
 the plan's fast lane on the product line's new head, its output written to the record;
 a failure there is an `incident` (Upward events), repaired in a delivery of its own.
 

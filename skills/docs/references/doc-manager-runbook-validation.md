@@ -7,7 +7,7 @@ preconditions and expected read-only state; it does not perform the runbook.
 ## Contract
 
 - Default mode is `--check`; it is read-only and safe to repeat.
-- Accept `--check`, `--run-destructive`, and `--help`; reject every other option
+- Accept at most one of `--check`, `--run-destructive`, or `--help`; reject other arguments
   with a usage message and exit code `2`.
 - A failed check returns non-zero. Keep a real failed check and classify it; do
   not delete or soften it to force a green result.
@@ -34,40 +34,46 @@ runbook; do not add a permissive fallback:
 ```bash
 #!/usr/bin/env bash
 # Validates: <runbook path> (check-only by default)
-# Usage: validate-<name>.sh [--check] [--run-destructive]
+# Usage: validate-<name>.sh [--check | --run-destructive]
 set -uo pipefail
 
-MODE=check
-for arg in "$@"; do
-  case "$arg" in
-    --check) ;;
-    --run-destructive) MODE=destructive ;;
-    -h|--help)
-      printf 'Usage: %s [--check] [--run-destructive]\n' "${0##*/}"
-      exit 0
-      ;;
-    *)
-      printf 'Unknown option: %s\n' "$arg" >&2
-      printf 'Usage: %s [--check] [--run-destructive]\n' "${0##*/}" >&2
-      exit 2
-      ;;
-  esac
-done
+usage() { printf 'Usage: %s [--check | --run-destructive]\n' "${0##*/}"; }
+if (( $# > 1 )); then usage >&2; exit 2; fi
+if (( $# == 0 )); then set -- --check; fi
+case "$1" in
+  --check) MODE=check ;;
+  --run-destructive) MODE=destructive ;;
+  --help) usage; exit 0 ;;
+  *) usage >&2; exit 2 ;;
+esac
 
 fail=0
 ok()  { printf '[CHECK] %-32s OK\n' "$1"; }
 bad() { printf '[CHECK] %-32s FAIL — %s\n' "$1" "$2"; fail=1; }
 man() { printf '[MANUAL] %-31s SKIPPED (Human/operator)\n' "$1"; }
 
+# Replace only with a trusted check of this action and target for this run.
+approved() { return 1; }
+
 # One check or MANUAL line for each documented runbook step.
-# command -v <tool> >/dev/null && ok "tool installed" || bad "tool installed" "not on PATH"
+if command -v '<tool>' >/dev/null; then
+  ok "tool installed"
+else
+  bad "tool installed" "not on PATH"
+fi
 # [ -n "${REQUIRED_VALUE:-}" ] && ok "required value" || bad "required value" "unset"
 # MANUAL: <irreversible or unsafe-to-automate action>
 
 if [ "$MODE" = destructive ]; then
-  # Only an explicitly Human-authorized implementation may appear here.
-  # Otherwise keep the action as MANUAL and do not implement it.
-  :
+  (( fail == 0 )) || exit 1
+  action='' target=''  # Bind both from verified runbook inputs.
+  if [[ -z "$action" || -z "$target" ]] || ! approved "$action" "$target"; then
+    man "authorization unavailable"
+    exit 1
+  fi
+  # Implement only that fixed action on the checked target, propagating failure.
+  man "no automated action"
+  exit 1
 fi
 
 exit "$fail"
@@ -75,8 +81,10 @@ exit "$fail"
 
 The `--run-destructive` branch is a capability boundary, not consent. Before
 using it, obtain and record an explicit Human gate naming the action and target.
-Absent that gate, leave the action as `MANUAL:` or check-only and report that it
-was not run.
+Verify it independently at execution, not from a caller-supplied boolean. Bind the
+same action and target throughout; never evaluate a command string. A missing or
+manual prerequisite calls `bad` too. Without a trusted verifier, leave the default
+refusal in place and report the action as manual.
 
 ## Validation loop
 

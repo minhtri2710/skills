@@ -76,8 +76,9 @@ Do not trust filenames, folder names, issue state, timestamps, or claims of
 ### 2. Inventory The Repository
 
 Open the ledger with the worktree baseline: the uncommitted and untracked paths the
-repository holds before this pass classifies anything, read from its own status. The
-baseline lives in this ledger and nowhere else: not a file, not a commit, and not a
+repository holds before this pass classifies anything. Include ignored paths:
+use `git status --porcelain=v1 -z --untracked-files=all --ignored`, preserving
+path boundaries. Record paths, not sensitive contents. The baseline lives in this ledger and nowhere else: not a file, not a commit, and not a
 copy inside the repository.
 
 Then cover:
@@ -126,9 +127,11 @@ In `apply` mode:
 5. Remove dead scripts, unowned fixtures, stale tracked reports, and reproducible
    generated output unless distribution requires tracking it.
 
-Do not delete or rewrite a path the worktree baseline recorded. If the coherent cut
-requires touching one, that path is `BLOCKED` and stays as it is; the cut is reported
-incomplete rather than taken over work the user has not committed.
+Before each removal, move or overwrite, recheck the actual target and enumerate
+its descendants on disk without following links. Status can collapse ignored
+directories or miss nested repositories. A baseline path, new unrelated work,
+unreadable subtree or uncertain ownership blocks the entire affected cut,
+including parent-directory removal. Mark it `BLOCKED` and leave it intact.
 
 Make edits in dependency order so the repository does not temporarily acquire a
 second source of truth.
@@ -140,7 +143,7 @@ proportionate to the changed surfaces, and two it does not list:
 
 - repository formatting or whitespace checks;
 - the worktree baseline: every path it recorded is still present and still holds the
-  uncommitted work it held, or is named `BLOCKED` in the report.
+  work it held, including ignored descendants. Report any discrepancy as a failure.
 
 Do not add a new proof framework to prove the cleanup. If an existing mandatory
 gate is itself the debt under removal, verify its replacement directly.

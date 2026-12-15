@@ -46,8 +46,9 @@ Classify each dependency; the category decides how the deepened module is tested
 4. True external (third-party services): inject the dependency as a port and give
    tests a mock adapter.
 
-Replace, don't layer: once tests exist at the deepened interface, delete the old
-tests of the shallow modules in the same change.
+Remove redundant tests only once their replacements catch the same regressions.
+Keep unique boundary checks: a mock behind the new interface cannot prove the
+production adapter's serialization, transactions, or failure behavior.
 
 When scanning a named area for candidates, weight files that recur in recent
 `git log`, apply the deletion test to each suspect, read `CONTEXT.md` and ADRs

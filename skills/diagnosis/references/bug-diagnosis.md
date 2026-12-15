@@ -21,7 +21,9 @@ request or event log; a minimal harness around one code path; a property or fuzz
 loop for "sometimes wrong"; `git bisect run` between a known-good and known-bad
 state; a differential run of two versions or configs. When only a human can
 trigger it, drive the human with [scripts/hitl-loop.sh](../scripts/hitl-loop.sh) so
-the loop stays structured; its header says how to use it.
+the loop stays structured. Ask for a category or short code, not raw logs. Have
+the user redact before typing: the terminal and agent both see captured answers.
+Use a step without capture for sign-in or sensitive observations.
 
 Tighten it: faster (narrow scope, skip unrelated setup), sharper (assert the exact
 symptom, not "did not crash"), deterministic (pin time, seed randomness, isolate
