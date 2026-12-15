@@ -88,12 +88,17 @@ def _selected_entries(
     *,
     since: str | None = None,
     last: int | None = None,
+    after: int | None = None,
 ) -> list[Entry]:
     if since is not None and ISO_RE.fullmatch(since) is None:
         raise ValueError("since must be an ISO-8601 UTC timestamp ending in Z")
     entries = _entries(text)
     if since is not None:
         entries = [entry for entry in entries if entry.header.timestamp > since]
+    elif after is not None:
+        if not 0 <= after <= len(entries):
+            raise ValueError("position outside mailbox; reconcile before advancing")
+        entries = entries[after:]
     elif last is not None:
         if last < 0:
             raise ValueError("last must be non-negative")
@@ -106,9 +111,12 @@ def select_entries(
     *,
     since: str | None = None,
     last: int | None = None,
+    after: int | None = None,
     headers: bool = False,
 ) -> list[str]:
-    entries = _selected_entries(text, since=since, last=last)
+    entries = _selected_entries(text, since=since, last=last, after=after)
+    if headers and after is not None:
+        return [f"{n}\t{entry.header.line}" for n, entry in enumerate(entries, after + 1)]
     if headers:
         return [entry.header.line for entry in entries]
     return ["\n".join((entry.header.line, entry.body)) for entry in entries]
@@ -222,7 +230,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="select Supervisor mailbox entries")
     parser.add_argument("--file", required=True, metavar="PATH", help="mailbox file")
     selectors = parser.add_mutually_exclusive_group()
-    selectors.add_argument("--since", metavar="ISO")
+    selectors.add_argument("--since", metavar="ISO", help="strict time filter, not a recovery cursor")
+    selectors.add_argument("--after", metavar="N", type=int,
+                           help="skip N entries in append order; --headers prints their successors' positions")
     selectors.add_argument("--last", metavar="N", type=int)
     parser.add_argument("--headers", action="store_true")
     parser.add_argument("--wake", metavar="ROLE", help="read the last header and re-wake the seat of this role")
@@ -238,11 +248,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     open_backend = lambda: backend.open_backend(os.environ, args.backend)  # noqa: E731
 
+    selecting = args.since is not None or args.last is not None or args.after is not None or args.headers
     append_args = (args.sender, args.recipient, args.repo, args.event)
     if args.append:
         if None in append_args:
             parser.error("--append requires --from, --to, --repo and --event")
-        if args.since is not None or args.last is not None or args.headers:
+        if selecting:
             parser.error("--append cannot be combined with mailbox selectors")
         if args.wake is not None:
             parser.error("--append wakes its --to seat; --wake is only a standalone re-wake")
@@ -259,14 +270,14 @@ def main(argv: list[str] | None = None) -> int:
             print(header)
             return wake(args.recipient, args.file, open_backend)
         if args.wake is not None:
-            if args.since is not None or args.last is not None or args.headers:
+            if selecting:
                 raise ValueError("--wake cannot be combined with mailbox selectors")
             return wake(args.wake, args.file, open_backend)
         text = Path(args.file).read_text(encoding="utf-8")
 
-        if args.since is None and args.last is None and not args.headers:
-            raise ValueError("at least one of --headers, --since, or --last is required")
-        output = select_entries(text, since=args.since, last=args.last, headers=args.headers)
+        if not selecting:
+            raise ValueError("at least one of --headers, --after, --since, or --last is required")
+        output = select_entries(text, since=args.since, last=args.last, after=args.after, headers=args.headers)
     except (OSError, ValueError) as exc:
         print(f"mailbox: {args.file}: {exc}", file=sys.stderr)
         return 1

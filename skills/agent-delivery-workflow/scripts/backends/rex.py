@@ -190,4 +190,12 @@ class Adapter(backend.Backend):
         target = f"-s {session} -b {block}"
         # Rex exports REX_BIN_DIR into every block but a shell's startup files often reset PATH, so a bare `rex` may not resolve.
         binary = '"$REX_BIN_DIR/rex"'
-        return backend.SendBlock(f'{binary} send {target} -- "$(cat "{send_path}")" && {binary} send-key {target} enter')
+        # The same order as prompt: read program_status, refuse a blocked Lead (BLOCKED_EXIT), stop on a missing block or
+        # server, send anyway on an unreadable status. A subshell, so exit ends only it.
+        blocked = "*'\"state\":\"blocked\"'*|*'\"state\": \"blocked\"'*"
+        return backend.SendBlock(
+            f"(st=$({binary} block call {target} program_status); rc=$?; "
+            f"case $rc in {EXIT_NOT_FOUND}|{EXIT_UNREACHABLE}) exit $rc;; esac; "
+            f"case $st in {blocked}) echo 'rex: the Lead is blocked at a dialog; not sent' >&2; exit {backend.BLOCKED_EXIT};; esac; "
+            f'{binary} send {target} -- "$(cat "{send_path}")" && {binary} send-key {target} enter)'
+        )

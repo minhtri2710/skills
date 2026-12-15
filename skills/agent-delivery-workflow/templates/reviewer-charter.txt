@@ -5,7 +5,7 @@ Outcome: one verdict, PASS, FAIL or BLOCKED, on the exact head <head_sha>.
 Acceptance boundary: <acceptance_boundary>
 Judgment review: cite sources, test a counter-reading, name a falsifier; not automated proof.
 
-Reviewed unit: the range <base_sha>..<head_sha> (<commit_count>).
+Reviewed unit: the range <base_sha>..<head_sha> (<commit_count>). Route: <route>. On the Review-only route, keep already-landed commits and clean merges in scope.
 Prior review: <prior_review> (`none`, or the prior FAIL report, its head and the finding ids). On a repair re-review, confirm each named finding is fixed, read the delta from the prior head to <head_sha> in full, and read the rest of the range only where that delta touches it; every required check still runs on <head_sha>.
 Lane: <lane>. Reason: <lane_reason>
 Owners: Lead <lead_name> owns acceptance. You own only the verdict.
@@ -29,7 +29,7 @@ Time limit: run `date -u +%FT%TZ` at each Lead prompt and before each required c
 Required checks, each with output pasted and its real exit code:
 <required_checks>
 
-The required checks always include the floor guard on the reviewed range, run from the checkout: `<floor_command>`. Its exit 1 is a finding unless the acceptance boundary names that rule and path; its exit 2 is never clean. Paste the ran and skipped counts of each rerun beside the reported ones. Re-derive every red-proof row in the implementation reports by applying only the added or changed test files to the base <base_sha> in your scratch clone and running that row's command, one targeted run and never a mutant run.
+The required checks always include the floor guard on the reviewed range, run from the checkout: `<floor_command>`. A base of 40 zeros means the empty tree (first publication); pass it unchanged. Its exit 1 is a finding unless the acceptance boundary names that rule and path; its exit 2 is never clean. Paste the ran and skipped counts of each rerun beside the reported ones. Re-derive every red-proof row in the implementation reports by applying only the added or changed test files to the base <base_sha> in your scratch clone and running that row's command, one targeted run and never a mutant run.
 
 Run every test, build or browser command, the required checks included, as `python3 <bounded_run_arg> --seconds N -- CMD`, with N sized to that command's real worst case. Exit <timed_out_code> means the limit killed the command's whole process group: report it as a failed check with its limit and do not rerun it unchanged. Never run two heavy suites of one project at once, across its checkout, baseline tree, and sandboxes.
 

@@ -453,7 +453,8 @@ class SendBlockTest(unittest.TestCase):
     def test_block_is_the_report_by_prompt_send_with_no_notification_line(self) -> None:
         a, runner = adapter()
         block = a.send_block(LEAD, REPORT)
-        self.assertEqual(block, backend.SendBlock('hc send t3 " $(cat "/state/projects/demo/runs/r1/send-eng-a.txt")"'))
+        self.assertEqual(block, backend.SendBlock(
+            f'HC_SOCKET={SOCKET} hc send t3 " $(cat "/state/projects/demo/runs/r1/send-eng-a.txt")"'))
         self.assertIsNone(block.failure_notice)
         self.assertEqual(runner.calls, [])
 
@@ -461,21 +462,46 @@ class SendBlockTest(unittest.TestCase):
         resolved = hc.Adapter(ENVIRON, runner=Recorder(), binary="/home/u/.local/bin/herdr-core")
         self.assertEqual(
             resolved.send_block(LEAD, REPORT).send_command,
-            '"$HOME/.local/bin/herdr-core" send t3 " $(cat "/state/projects/demo/runs/r1/send-eng-a.txt")"',
+            f'HC_SOCKET={SOCKET} "$HOME/.local/bin/herdr-core" send t3 " $(cat "/state/projects/demo/runs/r1/send-eng-a.txt")"',
         )
+
+    def test_block_is_not_rendered_without_a_socket_to_pin_the_leads_core(self) -> None:
+        for environ in ({"HC_TERMINAL_ID": "t7"}, {**ENVIRON, "HC_TERMINAL_SOCKET": "/run/a\nb.sock"}):
+            with self.subTest(environ=environ), self.assertRaises(backend.BackendUnavailable):
+                hc.Adapter(environ, runner=Recorder(), binary="hc").send_block(LEAD, REPORT)
+
+    def run_block(self, socket: str, body: str, code: int = 0) -> subprocess.CompletedProcess[str]:
+        """Run the rendered command under sh against a fake `hc` on PATH that prints its socket and argv and exits `code`."""
+        with tempfile.TemporaryDirectory() as directory:
+            run_dir = Path(directory) / "my run;&|()>x"
+            bin_dir = Path(directory) / "bin"
+            run_dir.mkdir()
+            bin_dir.mkdir()
+            (run_dir / "send-eng-a.txt").write_text(body, encoding="utf-8")
+            fake = bin_dir / "hc"
+            fake.write_text(f'#!/bin/sh\nprintf "%s|%s|%s|%s" "$HC_SOCKET" "$1" "$2" "$3"\nexit {code}\n', encoding="utf-8")
+            fake.chmod(0o755)
+            a = hc.Adapter({**ENVIRON, "HC_TERMINAL_SOCKET": socket}, runner=Recorder(), binary="hc")
+            command = a.send_block(LEAD, f"{run_dir}/report-eng-a.md").send_command
+            # The Peer's own default socket must not be the one the send reaches.
+            env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HC_SOCKET": "/run/peer-default.sock"}
+            with support.guarded("sh"):
+                return subprocess.run(["sh", "-c", command], capture_output=True, text=True, check=False, env=env)
 
     def test_block_sends_the_file_whose_path_holds_spaces_and_shell_syntax(self) -> None:
         for body in ("the report", "--force go"):  # a leading '-' must reach hc as text, never as an option
-            with self.subTest(body=body), tempfile.TemporaryDirectory() as directory:
-                run_dir = Path(directory) / "my run;&|()>x"
-                run_dir.mkdir()
-                (run_dir / "send-eng-a.txt").write_text(body, encoding="utf-8")
-                a, _ = adapter()
-                command = a.send_block(LEAD, f"{run_dir}/report-eng-a.md").send_command
-                shell = 'hc() { printf "%s|%s|%s" "$1" "$2" "$3"; }; ' + command
-                with support.guarded("sh"):
-                    ran = subprocess.run(["sh", "-c", shell], capture_output=True, text=True, check=False)
-                self.assertEqual((ran.returncode, ran.stdout, ran.stderr), (0, f"send|t3| {body}", ""))
+            with self.subTest(body=body):
+                ran = self.run_block(SOCKET, body)
+                self.assertEqual((ran.returncode, ran.stdout, ran.stderr), (0, f"{SOCKET}|send|t3| {body}", ""))
+
+    def test_block_pins_the_leads_socket_even_when_it_holds_shell_syntax(self) -> None:
+        socket = "/run/my core;$(id) `x`'q/default.sock"
+        ran = self.run_block(socket, "the report")
+        self.assertEqual((ran.returncode, ran.stdout, ran.stderr), (0, f"{socket}|send|t3| the report", ""))
+
+    def test_a_blocked_lead_exits_the_blocked_code(self) -> None:
+        self.assertEqual(hc._EXIT_KINDS[backend.BLOCKED_EXIT], "blocked")
+        self.assertEqual(self.run_block(SOCKET, "the report", code=backend.BLOCKED_EXIT).returncode, backend.BLOCKED_EXIT)
 
     def test_block_refuses_unsafe_or_misshapen_inputs(self) -> None:
         a, _ = adapter()

@@ -478,8 +478,12 @@ class SendBlockTest(unittest.TestCase):
         self.assertEqual(
             a.send_block(LEAD, REPORT),
             backend.SendBlock(
+                '(st=$("$REX_BIN_DIR/rex" block call -s session:aaaa -b block:a1 program_status); rc=$?; '
+                "case $rc in 3|4) exit $rc;; esac; "
+                "case $st in *'\"state\":\"blocked\"'*|*'\"state\": \"blocked\"'*) "
+                "echo 'rex: the Lead is blocked at a dialog; not sent' >&2; exit 9;; esac; "
                 '"$REX_BIN_DIR/rex" send -s session:aaaa -b block:a1 -- "$(cat "/state/projects/demo/runs/r1/send-eng-a.txt")"'
-                ' && "$REX_BIN_DIR/rex" send-key -s session:aaaa -b block:a1 enter'
+                ' && "$REX_BIN_DIR/rex" send-key -s session:aaaa -b block:a1 enter)'
             ),
         )
         self.assertEqual(runner.calls, [])
@@ -487,8 +491,51 @@ class SendBlockTest(unittest.TestCase):
     def test_block_never_relies_on_a_bare_rex_on_the_peers_path(self) -> None:
         a, _ = adapter()
         block = a.send_block(LEAD, REPORT).send_command
-        self.assertEqual(block.count('"$REX_BIN_DIR/rex"'), 2)
-        self.assertNotRegex(block, r"(^|&& )rex ")
+        self.assertEqual(block.count('"$REX_BIN_DIR/rex"'), 3)
+        self.assertNotRegex(block, r"(^|&& |\(|\$\()rex ")
+
+    def run_block(self, status: str, status_code: int = 0, send_code: int = 0) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+        """Run the rendered command under sh with REX_BIN_DIR holding a fake `rex` that logs its argv."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            run_dir = root / "my run;&|()>x"
+            run_dir.mkdir()
+            (run_dir / "send-eng-a.txt").write_text("PASS $HOME `id`", encoding="utf-8")
+            log = root / "argv.log"
+            fake = root / "rex"
+            fake.write_text(
+                "#!/bin/sh\n"
+                f"printf '%s|' \"$@\" >> {shlex.quote(str(log))}; echo >> {shlex.quote(str(log))}\n"
+                f'case $2 in call) printf %s {shlex.quote(status)}; exit {status_code};; esac\n'
+                f"exit {send_code}\n",
+                encoding="utf-8",
+            )
+            fake.chmod(0o755)
+            a, _ = adapter()
+            command = a.send_block(LEAD, f"{run_dir}/report-eng-a.md").send_command
+            with support.guarded("sh"):
+                ran = subprocess.run(["sh", "-c", command], capture_output=True, text=True, check=False,
+                                     env={"PATH": "/usr/bin:/bin", "REX_BIN_DIR": str(root)})
+            calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+        return ran, calls
+
+    def test_the_send_refuses_a_blocked_lead_without_typing(self) -> None:
+        status = "-s|session:aaaa|-b|block:a1|program_status|"
+        send = ["send|-s|session:aaaa|-b|block:a1|--|PASS $HOME `id`|", "send-key|-s|session:aaaa|-b|block:a1|enter|"]
+        for label, reply_text, status_code, send_code, expected, sent in (
+            ("working", fixture("status_working.json"), 0, 0, 0, send),
+            ("blocked", fixture("status_blocked.json"), 0, 0, backend.BLOCKED_EXIT, []),
+            ("blocked, spaced JSON", json.dumps(json.loads(fixture("status_blocked.json"))), 0, 0, backend.BLOCKED_EXIT, []),
+            ("no records", fixture("status_empty.json"), 0, 0, 0, send),
+            ("unreadable status", "", 1, 0, 0, send),
+            ("lead gone", "", rex.EXIT_NOT_FOUND, 0, rex.EXIT_NOT_FOUND, []),
+            ("server unreachable", "", rex.EXIT_UNREACHABLE, 0, rex.EXIT_UNREACHABLE, []),
+            ("send fails", fixture("status_working.json"), 0, 1, 1, send[:1]),
+        ):
+            with self.subTest(label):
+                ran, calls = self.run_block(reply_text, status_code, send_code)
+                self.assertEqual(ran.returncode, expected, ran)
+                self.assertEqual(calls, [f"block|call|{status}", *sent])
 
     def test_block_refuses_unsafe_or_misshapen_inputs(self) -> None:
         a, _ = adapter()
@@ -553,10 +600,11 @@ class ContractTest(unittest.TestCase):
     def test_the_send_block_commands_are_in_the_allow_list(self) -> None:
         a, _ = adapter()
         block = a.send_block(LEAD, REPORT).send_command
-        for part in block.split(" && "):
-            tokens = shlex.split(part)
-            self.assertEqual(tokens[0], "$REX_BIN_DIR/rex")
-            self.assertTrue(is_allowed(normalized(tokens[1:], ('$(cat /state/projects/demo/runs/r1/send-eng-a.txt)', "<text>"))), part)
+        parts = re.findall(r'"\$REX_BIN_DIR/rex" ([^;)]*\)"|[^;)&]*)', block)
+        self.assertEqual(len(parts), 3)
+        for part in parts:
+            tokens = shlex.split(part.strip())
+            self.assertTrue(is_allowed(normalized(tokens, ('$(cat /state/projects/demo/runs/r1/send-eng-a.txt)', "<text>"))), part)
 
     def test_error_kinds_are_the_shared_ones(self) -> None:
         a, _ = adapter(reply(returncode=3))

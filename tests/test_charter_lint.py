@@ -152,7 +152,7 @@ class CharterLintTest(unittest.TestCase):
         charters = {
             "Engineer": self.engineer_charter(),
             "Reviewer": self.reviewer_charter(),
-            "Architect": self.engineer_charter().replace("Disposition: Engineer", "Disposition: Architect"),
+            "Architect": self.architect_charter(),
         }
         for disposition, charter in charters.items():
             with self.subTest(disposition=disposition):
@@ -166,7 +166,7 @@ class CharterLintTest(unittest.TestCase):
         charters = {
             "Engineer": self.engineer_charter(),
             "Reviewer": self.reviewer_charter(),
-            "Architect": self.engineer_charter().replace("Disposition: Engineer", "Disposition: Architect"),
+            "Architect": self.architect_charter(),
         }
         for disposition, charter in charters.items():
             with self.subTest(disposition=disposition):
@@ -213,7 +213,7 @@ class CharterLintTest(unittest.TestCase):
         charters = {
             "Engineer": self.engineer_charter(),
             "Reviewer": self.reviewer_charter(),
-            "Architect": self.engineer_charter().replace("Disposition: Engineer", "Disposition: Architect"),
+            "Architect": self.architect_charter(),
         }
         for disposition, charter in charters.items():
             with self.subTest(disposition=disposition):
@@ -256,7 +256,7 @@ class CharterLintTest(unittest.TestCase):
 
     def test_reviewer_placeholder_is_named(self):
         staffing = self.staffing_record().replace(
-            "REVIEWER: rev kind=pi model=m", "REVIEWER: <name> kind=<kind> model=m"
+            f"REVIEWER: review-{self.head[:12]} kind=pi model=m", f"REVIEWER: review-{self.head[:12]} kind=<kind> model=m"
         )
         code, _, error = self.run_lint(self.reviewer_charter(), staffing)
         self.assertEqual(code, 1)
@@ -265,12 +265,39 @@ class CharterLintTest(unittest.TestCase):
 
     def test_engineer_ignores_placeholder_in_other_seat(self):
         staffing = self.staffing_record().replace(
-            "REVIEWER: rev kind=pi model=m", "REVIEWER: <name> kind=<kind> model=m"
+            f"REVIEWER: review-{self.head[:12]} kind=pi model=m", "REVIEWER: <name> kind=<kind> model=m"
         )
         code, output, error = self.run_lint(self.engineer_charter(), staffing)
         self.assertEqual(code, 0)
         self.assertIn("OK:", output)
         self.assertEqual(error, "")
+
+    def test_staffing_must_hold_the_dispatched_seat(self):
+        head, mid = self.head, self.mid
+        engineer_only = "\n".join(
+            line for line in self.staffing_record().splitlines() if not line.startswith(("REVIEWER:", "ARCHITECT:"))
+        ) + "\n"
+        cases = (
+            ("reviewer staffed only with an engineer", self.reviewer_charter(), engineer_only,
+             f"staffing record has no REVIEWER seat named review-{head[:12]}, the charter's report peer"),
+            ("reviewer staffed at another head", self.reviewer_charter(), self.staffing_record(mid),
+             f"staffing record has no REVIEWER seat named review-{head[:12]}, the charter's report peer"),
+            ("reviewer seat named for the head but pinned to another",
+             self.reviewer_charter(), self.staffing_record().replace(f"head={head}", f"head={mid}"),
+             f"REVIEWER seat review-{head[:12]} must record head={head}, the charter's exact head"),
+            ("reviewer report peer not named for the head",
+             self.reviewer_charter().replace(f"report-review-{head[:12]}", "report-rev"),
+             self.staffing_record().replace(f"REVIEWER: review-{head[:12]}", "REVIEWER: rev"),
+             f"REVIEWER seat rev must be named review-{head[:12]} for the charter's exact head"),
+            ("architect staffed only with an engineer", self.architect_charter(), engineer_only,
+             "staffing record has no ARCHITECT seat named arch, the charter's report peer"),
+            ("engineer staffed with an unrelated engineer", self.engineer_charter(),
+             self.staffing_record().replace("ENGINEER: eng-lint ", "ENGINEER: eng-other "),
+             "staffing record has no ENGINEER seat named eng-lint, the charter's report peer"),
+        )
+        for label, charter, staffing, problem in cases:
+            with self.subTest(label):
+                self.assertEqual(self.run_lint(charter, staffing)[::2], (1, f"charter_lint: {problem}\n"))
 
     def test_reviewer_without_fence_is_refused(self):
         staffing = self.staffing_record().replace(
@@ -344,16 +371,16 @@ class CharterLintTest(unittest.TestCase):
                 self.assertIn("must record an existing .sb file and a probe result", error)
 
     def test_architect_seat_is_checked(self):
-        charter = self.engineer_charter().replace("Disposition: Engineer", "Disposition: Architect")
-        architect_record = self.staffing_record().replace("REVIEWER:", "ARCHITECT:", 1)
+        charter = self.architect_charter()
+        architect_record = self.staffing_record()
         code, output, error = self.run_lint(charter, architect_record)
         self.assertEqual(code, 0)
         self.assertIn("OK:", output)
         self.assertEqual(error, "")
 
         incomplete = architect_record.replace(
-            "ARCHITECT: rev kind=pi model=m posture=prompting dialog=denied ",
-            "ARCHITECT: rev kind=pi model=m posture=prompting ",
+            "ARCHITECT: arch kind=claude model=m posture=allowlisted dialog=absent ",
+            "ARCHITECT: arch kind=claude model=m posture=allowlisted ",
         )
         code, _, error = self.run_lint(charter, incomplete)
         self.assertEqual(code, 1)
@@ -473,7 +500,7 @@ class CharterLintTest(unittest.TestCase):
         for label, charter_line, staffing_line, problem in cases:
             with self.subTest(label):
                 code, output, error = self.run_lint(
-                    self.reviewer_charter() + charter_line, self.staffing_record() + staffing_line
+                    self.engineer_charter() + charter_line, self.staffing_record() + staffing_line
                 )
                 if problem is None:
                     self.assertEqual((code, error), (0, ""))
@@ -516,53 +543,53 @@ class CharterLintTest(unittest.TestCase):
             "or was rewritten with the range starting at or below where the head diverged from it"
         )
         cases = (
-            ("base kept", f"Reviewed unit: the range {base}..{head}\n"
+            ("base kept", head, f"Reviewed unit: the range {base}..{head}\n"
              f"Prior review: report-review-{mid[:12]}.md FAIL (F1); slice base {base[:8]}\n", None),
-            ("narrowed to the prior head", narrowed + failed,
+            ("narrowed to the prior head", head, narrowed + failed,
              f"repair re-review range {mid}..{head} {keep_base}"),
-            ("narrowed, naming the new head too", narrowed
+            ("narrowed, naming the new head too", head, narrowed
              + f"Prior review: report-review-{mid[:12]}.md FAIL (F1); repair head {head[:7]}\n",
              f"repair re-review range {mid}..{head} {keep_base}"),
-            ("rewritten sibling with divergence base kept",
+            ("rewritten sibling with divergence base kept", rewritten,
              f"Reviewed unit: the range {mid}..{rewritten}\n"
              + f"Prior review: report-review-{head[:12]}.md FAIL (F1)\n", None),
-            ("rewritten sibling with base narrowed above divergence",
+            ("rewritten sibling with base narrowed above divergence", rewritten_child,
              f"Reviewed unit: the range {rewritten}..{rewritten_child}\n"
              + f"Prior review: report-review-{head[:12]}.md FAIL (F1)\n",
              f"repair re-review range {rewritten}..{rewritten_child} {keep_base}"),
-            ("head is ancestor of named commit",
+            ("head is ancestor of named commit", mid,
              f"Reviewed unit: the range {base}..{mid}\n"
              + f"Prior review: report-review-{head[:12]}.md FAIL (F1)\n",
              f"repair re-review range {base}..{mid} {keep_base}"),
-            ("a short head is no Reviewed unit range",
+            ("a short head is no Reviewed unit range", mid,
              f"Reviewed unit: the range {base}..{mid[:12]}\n"
              + f"Prior review: report-review-{head[:12]}.md FAIL (F1)\n",
              "repair re-review has no Reviewed unit range"),
-            ("an upper-case head reads as the lower-case one",
+            ("an upper-case head reads as the lower-case one", mid,
              f"Reviewed unit: the range {base}..{mid.upper()}\n"
              + f"Prior review: report-review-{head[:12]}.md FAIL (F1)\n",
              f"repair re-review range {base}..{mid} {keep_base}"),
-            ("no prior review", narrowed + f"Prior review: none {gloss}\n", None),
-            ("prior FAIL named mid-line in prose", f"Scope note. Prior reviews: report-review-{mid[:12]}.md FAIL\n",
+            ("no prior review", head, narrowed + f"Prior review: none {gloss}\n", None),
+            ("prior FAIL named mid-line in prose", head, f"Scope note. Prior reviews: report-review-{mid[:12]}.md FAIL\n",
              None),
-            ("FAIL naming no commit", narrowed + "Prior review: report-review-deadbeefcafe.md FAIL\n",
+            ("FAIL naming no commit", head, narrowed + "Prior review: report-review-deadbeefcafe.md FAIL\n",
              "repair re-review Prior review names a FAIL but no commit in --repo"),
-            ("no Reviewed unit range", failed, "repair re-review has no Reviewed unit range"),
-            ("divergence on a merged side branch below the base",
+            ("no Reviewed unit range", head, failed, "repair re-review has no Reviewed unit range"),
+            ("divergence on a merged side branch below the base", merged,
              f"Reviewed unit: the range {base}..{merged}\n"
              + f"Prior review: report-review-{side_child[:12]}.md FAIL (F1)\n",
              f"repair re-review range {base}..{merged} {keep_base}"),
-            ("root range kept", f"Reviewed unit: the range {gitops.NULL_OID}..{head}\n" + failed, None),
-            ("rewritten sibling of a root range",
+            ("root range kept", head, f"Reviewed unit: the range {gitops.NULL_OID}..{head}\n" + failed, None),
+            ("rewritten sibling of a root range", rewritten,
              f"Reviewed unit: the range {gitops.NULL_OID}..{rewritten}\n"
              + f"Prior review: report-review-{head[:12]}.md FAIL (F1)\n", None),
-            ("unresolvable range", f"Reviewed unit: the range {head}..{base}\n" + f"Prior review: report-review-{mid[:12]}.md FAIL (F1)\n",
+            ("unresolvable range", base, f"Reviewed unit: the range {head}..{base}\n" + f"Prior review: report-review-{mid[:12]}.md FAIL (F1)\n",
              f"repair re-review range {head}..{base} does not resolve in {self.repo}"),
         )
-        for label, charter_lines, problem in cases:
+        for label, target, charter_lines, problem in cases:
             with self.subTest(label):
                 code, _, error = self.run_lint(
-                    self.reviewer_charter() + charter_lines, self.staffing_record()
+                    self.reviewer_charter(target, unit=charter_lines), self.staffing_record(target)
                 )
                 expected = (0, "") if problem is None else (1, f"charter_lint: {problem}\n")
                 self.assertEqual((code, error), expected)
@@ -639,6 +666,10 @@ class CharterLintTest(unittest.TestCase):
             + CharterLintTest.send_block_text()
         )
 
+    @classmethod
+    def architect_charter(cls) -> str:
+        return cls.engineer_charter().replace("Disposition: Engineer", "Disposition: Architect").replace("eng-lint", "arch")
+
     @staticmethod
     def check_depth_sentence() -> str:
         return (
@@ -652,12 +683,12 @@ class CharterLintTest(unittest.TestCase):
         return "Never run two heavy suites of one project at once, across its checkout, baseline tree, and sandboxes.\n"
 
     @staticmethod
-    def send_block_text(block: str | None = None) -> str:
-        block = FakeBackend().send_block(LEAD, REPORT).text if block is None else block
+    def send_block_text(report: str = REPORT) -> str:
+        block = FakeBackend().send_block(LEAD, report).text
         return (
-            f"At send time, compose a prompt with the verdict/outcome line, a bounded summary (~200 words max), and full report at {REPORT}; "
+            f"At send time, compose a prompt with the verdict/outcome line, a bounded summary (~200 words max), and full report at {report}; "
             f"send it with exactly this block and NO other flags:\n{block}\n"
-            "If the send exits non-zero: retry it ONCE; if it still fails, append a line SEND-FAILED to the end of the report file, then stop.\n"
+            "If the send exits non-zero, do not repeat it; append SEND-FAILED to the report and run the failure notice if present.\n"
         )
 
     @staticmethod
@@ -709,10 +740,14 @@ class CharterLintTest(unittest.TestCase):
         )
 
     @classmethod
-    def reviewer_charter(cls) -> str:
+    def reviewer_charter(cls, head: str | None = None, unit: str | None = None) -> str:
+        head = head or cls.head
+        report = f"/state/demo/runs/r1/report-review-{head[:12]}.md"
         return (
             "Disposition: Reviewer\n"
-            f"Reviewed head: {cls.head}\n"
+            f"Outcome: one verdict, PASS, FAIL or BLOCKED, on the exact head {head}.\n"
+            f"Target repository/product line: {cls.repo}, branch main. Checkout: {cls.repo}, seat w1:p3.\n"
+            + (f"Reviewed unit: the range {cls.base}..{head}\n" if unit is None else unit)
             + cls.live_wake_guard_sentence()
             + cls.kill_guard_sentence()
             + cls.takeover_guard_sentence()
@@ -720,18 +755,23 @@ class CharterLintTest(unittest.TestCase):
             + cls.by_value_sentences()
             + "Review order: first the diff and your own findings; only then read the implementation reports.\n"
             + cls.time_limit_sentence()
-            + "Write the finished report/verdict to report-eng-lint.md with the editor/write tool (never via the shell), then print it as the pane's final output.\n"
-            + CharterLintTest.send_block_text()
+            + f"Write the finished report/verdict to {report} and print it as the seat's final output.\n"
+            + cls.send_block_text(report)
         )
 
-    def staffing_record(self) -> str:
+    def staffing_record(self, head: str | None = None) -> str:
+        head = head or self.head
         profile = self.tmp / "fence.sb"
         profile.write_text("(version 1)\n", encoding="utf-8")
         fence = self.fence_evidence()
         return (
-            "ENGINEER: eng kind=pi model=m posture=none dialog=denied dialog-tools=ask_user_question,ask_question dialog-deny=*question* dialog-source=pi-1.0.4-active-tool-inventory skills=none extensions=none\n"
-            f"REVIEWER: rev kind=pi model=m posture=prompting dialog=denied dialog-tools=ask_user_question,ask_question dialog-deny=*question* dialog-source=pi-1.0.4-active-tool-inventory skills=none extensions=none "
-            f"{fence}\n"
+            "ENGINEER: eng-lint kind=pi model=m posture=none dialog=denied dialog-tools=ask_user_question,ask_question dialog-deny=*question* dialog-source=pi-1.0.4-active-tool-inventory skills=none extensions=none seat=w1:p2 workspace=w1 owned=tests/test_charter_lint.py\n"
+            f"HEAD: {head}\n"
+            f"REVIEWER: review-{head[:12]} kind=pi model=m posture=prompting dialog=denied dialog-tools=ask_user_question,ask_question dialog-deny=*question* dialog-source=pi-1.0.4-active-tool-inventory skills=none extensions=none "
+            f"{fence} seat=w1:p3 workspace=w1 head={head}\n"
+            "ARCHITECT: arch kind=claude model=m posture=allowlisted dialog=absent dialog-tools=none "
+            "dialog-deny=none dialog-source=inventory skills=none extensions=none fence=none(read-only) "
+            f"seat=w1:p4 workspace=w1 head={head}\n"
         )
 
     def fence_evidence(self) -> str:

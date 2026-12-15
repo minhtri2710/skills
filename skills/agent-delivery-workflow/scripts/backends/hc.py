@@ -9,6 +9,7 @@ from __future__ import annotations
 import functools
 import math
 import os
+import shlex
 import subprocess
 import time
 from collections.abc import Mapping, Sequence
@@ -171,6 +172,11 @@ class Adapter(backend.Backend):
         return [backend.Process.from_record(foreground)]
 
     def _render_send_block(self, lead_handle: str, peer: str, send_path: str, report_path: str) -> backend.SendBlock:
+        if self._env is None or "\n" in self._env["HC_SOCKET"]:
+            raise backend.BackendUnavailable("hc: no one-line HC_TERMINAL_SOCKET in the environment to pin the Lead's core")
         command = FALLBACK_BINARY if self._binary == FALLBACK_BINARY else f'"$HOME/.local/bin/{BINARY_NAME}"'
-        # The leading space keeps a send file that starts with '-' from being read as an option.
-        return backend.SendBlock(f'{command} send {lead_handle} " $(cat "{send_path}")"')
+        # The Lead's handle is an address on the Lead's core, so the send is pinned to that core's socket, not the Peer's
+        # default. hc itself exits 9 (BLOCKED_EXIT) on a blocked refusal. The leading space keeps a send file that
+        # starts with '-' from being read as an option.
+        pin = f"HC_SOCKET={shlex.quote(self._env['HC_SOCKET'])}"
+        return backend.SendBlock(f'{pin} {command} send {lead_handle} " $(cat "{send_path}")"')

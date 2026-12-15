@@ -47,13 +47,16 @@ def render(args: argparse.Namespace, seats: backend.Backend) -> tuple[str, str]:
     if base != gitops.NULL_OID and gitops.git(repo, "rev-parse", "--verify", f"{base}^{{commit}}") != base:
         raise ValueError(f"--base must be the full 40-hex SHA, got {args.base}")
     commits = gitops.range_commits(repo, base, head, oldest_first=True)
-    landed = gitops.landed_commits(repo, head, set(commits))
-    commits = [commit for commit in commits if commit not in landed]
-    if not commits:
-        raise ValueError(f"range {base}..{head} has no commits")
-    authored = [commit for commit in commits if gitops.clean_merge_parents(repo, commit) is None]
+    if args.review_only:
+        scoped = commits
+    else:
+        landed = gitops.landed_commits(repo, head, set(commits))
+        commits = [commit for commit in commits if commit not in landed]
+        if not commits:
+            raise ValueError(f"range {base}..{head} has no commits")
+        scoped = [commit for commit in commits if gitops.clean_merge_parents(repo, commit) is None]
     log = gitops.git(repo, "log", "--no-walk", "--format=", "--name-only", "-z",
-                     "--no-renames", "--diff-merges=remerge", *authored) if authored else ""
+                     "--no-renames", "--diff-merges=remerge", *scoped) if scoped else ""
     paths = sorted({path for path in log.split("\0") if path})
     mode, authors = scope_authors(args.staffing, lead, paths)
     tracked = gitops.git(repo, "ls-tree", "-r", "-z", "--name-only", head).split("\0")[:-1]
@@ -74,6 +77,7 @@ def render(args: argparse.Namespace, seats: backend.Backend) -> tuple[str, str]:
         "head_sha": head,
         "acceptance_boundary": args.boundary,
         "base_sha": base,
+        "route": "Review-only" if args.review_only else "Delivery",
         "commit_count": f"{len(commits)} commit{'s' * (len(commits) > 1)}: "
                         + ", ".join(commit[:7] for commit in commits),
         "prior_review": args.prior,
@@ -112,7 +116,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", required=True, type=Path, help="checkout holding the head")
     parser.add_argument("--run-dir", required=True, type=Path, help="~/.agent-delivery/projects/<slug>/runs/<run>")
-    parser.add_argument("--base", required=True, help="full SHA the reviewed unit starts from")
+    parser.add_argument("--base", required=True, help="full base SHA, or 40 zeros to include the root")
+    parser.add_argument("--review-only", action="store_true",
+                        help="review the full requested range, including landed commits and clean merges")
     parser.add_argument("--head", required=True, help="full SHA under review")
     parser.add_argument("--pane", required=True, help="Reviewer seat handle")
     parser.add_argument("--lead", required=True, help="Lead seat handle; the report send block routes to it")

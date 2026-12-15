@@ -391,6 +391,27 @@ class MailboxAppendTest(unittest.TestCase):
             [f"{header}\n", f"{header.replace('G1 PR#1', 'gate opened')}\ntwo"],
         )
 
+    def test_recovery_after_a_same_second_append_uses_position_not_timestamp(self):
+        def read(position, *extra):
+            return support.run_main(mailbox.main, ["--file", str(self.path), "--after", str(position), *extra])
+
+        self.assertEqual(self.append("first"), 0)
+        code, out, _ = read(0, "--headers")
+        self.assertEqual(code, 0)
+        position, first = out.strip().split("\t")
+        self.assertEqual(position, "1")
+        self.assertEqual(self.append("second", "--attention", "human-gate"), 0)
+        code, out, _ = read(position, "--headers")
+        self.assertEqual(code, 0)
+        number, second = out.strip().split("\t")
+        self.assertEqual(number, "2")
+        self.assertEqual(mailbox.parse_header(first).timestamp, mailbox.parse_header(second).timestamp)
+        self.assertTrue(mailbox.parse_header(second).attention)
+        self.assertEqual(read(position), (0, second + "\nsecond\n", ""))
+        self.assertEqual(read(number, "--headers"), (0, "", ""))
+        for invalid in (-1, 3):
+            self.assertEqual(read(invalid)[0], 1)
+
     def test_append_attention_takes_slug_from_mailbox_directory_and_appends(self):
         self.assertEqual(self.append("one\n"), 0)
         self.assertEqual(self.append("two\n", "--attention", "human-gate"), 0)
@@ -462,7 +483,7 @@ class MailboxAppendTest(unittest.TestCase):
         self.assertEqual(self.fake.calls, [])
 
     def test_append_rejects_selectors_and_append_only_flags_need_append(self):
-        for extra in (["--headers"], ["--last", "1"], ["--since", "2026-09-24T00:00:00Z"]):
+        for extra in (["--headers"], ["--after", "0"], ["--last", "1"], ["--since", "2026-09-24T00:00:00Z"]):
             with self.subTest(extra=extra), self.assertRaises(SystemExit):
                 self.append("x\n", *extra)
         with self.assertRaises(SystemExit):

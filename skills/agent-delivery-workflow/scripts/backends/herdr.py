@@ -146,7 +146,10 @@ class Adapter(backend.Backend):
         return [backend.Process.from_record(process) for process in processes]
 
     def _render_send_block(self, lead_handle: str, peer: str, send_path: str, report_path: str) -> backend.SendBlock:
+        send = f'herdr agent prompt {lead_handle} "$(cat "{send_path}")"'
+        # herdr exits 1 for every error; its agent_blocked refusal becomes BLOCKED_EXIT, in a subshell so exit ends only it.
         return backend.SendBlock(
-            f'herdr agent prompt {lead_handle} "$(cat "{send_path}")"',
+            f'(out=$({send} 2>&1); rc=$?; printf \'%s\\n\' "$out"; '
+            f'case $rc:$out in 0:*) ;; *agent_blocked*) exit {backend.BLOCKED_EXIT};; esac; exit $rc)',
             f'herdr notification show "{peer}: report send failed" --body "{report_path}" --sound request',
         )

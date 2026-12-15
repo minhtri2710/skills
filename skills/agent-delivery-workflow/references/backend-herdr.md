@@ -65,6 +65,8 @@ herdr agent prompt <handle> "<bounded task>" --wait --until working --until bloc
 
 For a long or special-character prompt, send the file's content: `"$(cat <file>)"` in place of the quoted text.
 
+The Peer report send block (`_render_send_block` in `scripts/backends/herdr.py`) sends the send file this way to the Lead's handle, in a subshell that prints herdr's output and, when herdr failed with `agent_blocked`, exits 9 (`backend.BLOCKED_EXIT`) instead of herdr's 1, because herdr exits 1 for every server error; `templates/report-by-prompt.txt` makes exit 9 non-retryable. Any other failure keeps herdr's exit code. Its failure notice is `herdr notification show "<peer>: report send failed" --body "<report path>" --sound request`.
+
 ## read
 
 ```bash

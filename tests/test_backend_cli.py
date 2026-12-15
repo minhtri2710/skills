@@ -47,7 +47,7 @@ class SendBlockPartsTest(unittest.TestCase):
     def test_each_backend_renders_one_send_command_and_a_notice_only_herdr_has(self) -> None:
         rows = (
             (herdr.Adapter({}), "w1:p9", "herdr notification show"),
-            (hc.Adapter({}, runner=support.Recorder(), binary="hc"), "t3", None),
+            (hc.Adapter({"HC_TERMINAL_SOCKET": "/run/hc.sock"}, runner=support.Recorder(), binary="hc"), "t3", None),
             (rex.Adapter({}, runner=support.Recorder()), "session:s1.block:b1", None),
         )
         for adapter, lead, notice in rows:
@@ -113,6 +113,11 @@ class SendBlockTest(unittest.TestCase):
         for report in named:
             with self.subTest(report=report):
                 self.assertIn(peer_reports.send_file(report)[1], text)
+
+    def test_template_makes_the_blocked_exit_and_only_it_non_retryable(self) -> None:
+        text = (support.ADW / "templates" / "report-by-prompt.txt").read_text(encoding="utf-8")
+        self.assertIn(f"If that command exits {backend.BLOCKED_EXIT}, the Lead's seat is at a dialog and refused the send: do not retry it.", text)
+        self.assertIn("On any other non-zero exit, retry it ONCE exactly as written.", text)
 
     def test_a_backend_without_a_send_block_fails_closed(self) -> None:
         fake = FakeBackend()

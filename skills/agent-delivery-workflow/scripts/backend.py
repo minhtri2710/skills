@@ -25,6 +25,9 @@ import peer_reports
 
 STATES = ("idle", "working", "done", "blocked", "error", "unknown")
 SEAT_ERROR_KINDS = ("not_found", "blocked", "not_started")
+# A rendered report send command exits with this code, and only this one, when the Lead's tool refused the send because
+# the Lead's seat is at an approval or question dialog; nothing was typed, so the Peer does not retry it.
+BLOCKED_EXIT = 9
 HANDLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
 DEFAULT_TIMEOUT = 30.0
 
@@ -103,7 +106,10 @@ class Process:
 
 
 class SendBlock(NamedTuple):
-    """The report-by-prompt block: the command that sends the report and, when the tool has one, the notice run if it fails."""
+    """The report-by-prompt block: the command that sends the report and, when the tool has one, the notice run if it fails.
+
+    send_command exits BLOCKED_EXIT when the Lead's seat refused the send at a dialog.
+    """
 
     send_command: str
     failure_notice: str | None = None

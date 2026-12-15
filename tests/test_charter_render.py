@@ -65,7 +65,7 @@ class CharterRenderTest(unittest.TestCase):
 
     def write_staffing(self, seats: str) -> None:
         self.staffing.write_text(
-            f"{seats}HEAD: {self.head}\nREVIEWER: review-x kind=claude model=m posture=allowlisted "
+            f"{seats}HEAD: {self.head}\nREVIEWER: review-{self.head[:12]} kind=claude model=m posture=allowlisted "
             "dialog=absent dialog-tools=none dialog-deny=none dialog-source=inventory skills=none "
             f"extensions=none fence=none(test) seat=w7:p3 workspace=w7 head={self.head}\n",
             encoding="utf-8",
@@ -90,7 +90,7 @@ class CharterRenderTest(unittest.TestCase):
         self.assertTrue(out.startswith(f"{charter} sha256="))
         text = charter.read_text(encoding="utf-8")
         for expected in (
-            f"Reviewed unit: the range {self.base}..{self.head} (1 commit: {self.head[:7]}).",
+            f"Reviewed unit: the range {self.base}..{self.head} (1 commit: {self.head[:7]}). Route: Delivery.",
             "Mode: solo-Lead. Declared source scope: é/AGENTS.md, é/b.py.",
             f"Scope authors (staffing record): {LEAD} (claude claude-opus-5-5).",
             f"Governing contracts: {self.repo}/AGENTS.md, {self.repo}/é/AGENTS.md;",
@@ -106,6 +106,33 @@ class CharterRenderTest(unittest.TestCase):
                 "--charter", str(charter), "--lead", LEAD, "--staffing", str(self.staffing), "--repo", str(self.repo),
             ])
         self.assertEqual((lint, lint_err.getvalue()), (0, ""))
+
+    def test_first_publication_runs_the_rendered_floor_guard_from_the_empty_tree(self):
+        git = lambda *a: support.git(self.repo, *a)
+        git("checkout", "-q", "--orphan", "publish")
+        git("rm", "-q", "-r", "--cached", ".")
+        (self.repo / "root.py").write_text("x = 1  # noqa\n", encoding="utf-8")
+        git("add", "root.py")
+        git("commit", "-q", "-m", "root")
+        root = git("rev-parse", "HEAD")
+        git("add", "AGENTS.md", "é")
+        git("commit", "-q", "-m", "publish")
+        head = git("rev-parse", "HEAD")
+        base = "0" * 40
+        code, _, err = self.render("--review-only", "--base", base, "--head", head)
+        self.assertEqual((code, err), (0, ""))
+        text = (self.run_dir / f"charter-review-{head[:12]}.md").read_text(encoding="utf-8")
+        self.assertIn(f"Reviewed unit: the range {base}..{head} (2 commits: {root[:7]}, {head[:7]}). Route: Review-only.", text)
+        self.assertIn("Declared source scope: AGENTS.md, root.py, é/AGENTS.md, é/b.py.", text)
+        command = re.search(r"`(python3 [^`]*floor_guard\.py[^`]*)`", text)
+        self.assertIsNotNone(command)
+        argv = shlex.split(command.group(1))
+        self.assertEqual(argv[argv.index("--base") + 1], base)
+        with support.guarded("python3"):
+            run = subprocess.run(argv, cwd=self.repo, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        # The root commit's own line is flagged only when the baseline is the empty tree.
+        self.assertEqual((run.returncode, run.stdout, run.stderr),
+                         (1, "", "floor-guard: 1 violation(s)\n  [silenced-checker] root.py:1\n"))
 
     def test_linked_workflow_requires_the_floor_checker_in_its_own_installation(self):
         collection = self.run_dir.parent / "installed skills"
@@ -263,6 +290,26 @@ class CharterRenderTest(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         text = (self.run_dir / f"charter-review-{head[:12]}.md").read_text(encoding="utf-8")
         self.assertIn("Declared source scope: é/AGENTS.md, é/b.py.", text)
+
+    def test_only_explicit_review_can_target_an_already_landed_commit(self):
+        support.git(self.repo, "update-ref", "refs/remotes/origin/HEAD", self.head)
+        code, _, err = self.render()
+        self.assertEqual(code, 1)
+        self.assertIn(f"range {self.base}..{self.head} has no commits", err)
+        code, _, err = self.render("--review-only")
+        self.assertEqual((code, err), (0, ""))
+        text = (self.run_dir / f"charter-review-{self.head[:12]}.md").read_text(encoding="utf-8")
+        self.assertIn(f"Reviewed unit: the range {self.base}..{self.head} (1 commit: {self.head[:7]}). Route: Review-only.", text)
+        self.assertIn("Declared source scope: é/AGENTS.md, é/b.py.", text)
+
+    def test_review_only_keeps_the_clean_merge_and_the_landed_side_it_brings_in(self):
+        head = self.merge_main(land=True)
+        landed = support.git(self.repo, "rev-parse", "origin/HEAD")
+        code, _, err = self.render("--review-only", "--base", self.head, "--head", head)
+        self.assertEqual((code, err), (0, ""))
+        text = (self.run_dir / f"charter-review-{head[:12]}.md").read_text(encoding="utf-8")
+        self.assertIn(f"2 commits: {landed[:7]}, {head[:7]}", text)
+        self.assertIn("Declared source scope: main.txt.", text)
 
     def test_an_unlanded_main_commit_needs_an_owner(self):
         self.partitioned("é/")

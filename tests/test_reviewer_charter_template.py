@@ -42,7 +42,7 @@ def staffing(head: str) -> str:
         "MODE: solo-Lead\n"
         "LEAD: kind=claude model=claude-opus-5-5 workspace=w1\n"
         f"HEAD: {head}\n"
-        "REVIEWER: review-aaaaaaaaaaaa kind=claude model=claude-opus-5-5 posture=allowlisted "
+        f"REVIEWER: review-{head[:12]} kind=claude model=claude-opus-5-5 posture=allowlisted "
         f"dialog=denied dialog-tools=ask_user_question dialog-deny=ask_user_question dialog-source=pi-1.0.4-runtime-inventory skills=none extensions=none fence=none(no OS write fence is needed) "
         f"seat=w1:p1 workspace=w1 head={head}\n"
     )

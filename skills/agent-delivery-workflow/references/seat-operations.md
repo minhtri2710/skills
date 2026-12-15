@@ -85,4 +85,4 @@ Raises a message to the Human, not to an agent. Inputs: title, one-line body, ur
 
 To recall a past decision, reason, event, or prior artifact location older than the wake-time `last-read` mark, run `scripts/recall.py` with two or more query variants: the natural-language question and at least one technical-vocabulary variant (ids, slugs, SHAs, or filenames); optionally pass `--project <slug>` and `-n`. Then read only the cited span with `scripts/recall.py --get <path>:<from>:<count>`. Never cat a whole notebook, mailbox, or run directory for recall.
 
-The wake-time mailbox read, `scripts/mailbox.py --headers --since <last-read>`, is unchanged for NEW mailbox entries; `recall.py` covers records older than `last-read`.
+For new entries run `scripts/mailbox.py --file "$f" --headers --after "$n"` with that mailbox’s last handled entry number; `recall.py` covers records older than `last-read`.

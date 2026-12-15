@@ -14,7 +14,7 @@ from typing import NamedTuple
 import backend
 import gitops
 import peer_reports
-from staffing import PEER_DISPOSITIONS, staffed_seats
+from staffing import PEER_DISPOSITIONS, StaffedSeat, staffed_seats
 
 DISPOSITION_RE = re.compile(
     r"^\s*[*#`_-]*\s*Disposition:\s*[*_`]*\s*(" + "|".join(PEER_DISPOSITIONS) + r")\b",
@@ -28,6 +28,7 @@ STAFFED_HEAD_RE = re.compile(
     rf"(?:^\s*HEAD:\s*|\bhead=)(?:\S*@)?({gitops.FULL_SHA})(?![0-9a-f])",
     re.IGNORECASE | re.MULTILINE,
 )
+EXACT_HEAD_RE = re.compile(rf"\bexact\s+head\s+({gitops.FULL_SHA})(?![0-9a-f])", re.IGNORECASE)
 SPLICE_PREFIX = 7
 PRIOR_RE = re.compile(r"^\W*Prior reviews?\W*:?[ \t]*(.*)$", re.IGNORECASE | re.MULTILINE)
 PRIOR_GLOSS_RE = re.compile(r"\(`none`, or the prior FAIL report[^)]*\)")
@@ -58,7 +59,7 @@ def _clause(name: str, patterns: tuple[str, ...], dispositions: tuple[str, ...] 
 # heavy-suite clauses bind Engineer charters too (lead.md, "Light and heavy checks").
 REQUIRED_CLAUSES = (
     _clause("owned paths", (r"owned paths",), ("engineer",), "missing owned paths section"),
-    Clause("exact head", (HEAD_RE,), ("reviewer",), "missing exact-head 40-hex SHA"),
+    Clause("exact head", (EXACT_HEAD_RE,), ("reviewer",), "missing exact-head 40-hex SHA"),
     _clause("live-wake guard", (r"never\s+run\s+`?mailbox\.py\s+--wake`?\s+against\s+a\s+real\s+seat",), ("reviewer",),
             "missing live-wake guard: Never run `mailbox.py --wake` against a real seat"),
     _clause("OCR delegate step", (r"ocr\s+delegate\s+preview", r"ocr\s+delegate\s+rule"), ("reviewer",),
@@ -200,6 +201,27 @@ def _charter_allows_docker(charter: str) -> bool:
     return False
 
 
+def _dispatched_seat_problems(staffed: list[StaffedSeat], disposition: str | None, charter: str) -> list[str]:
+    """The seat line the charter dispatches: its disposition's role, named by the charter's report path."""
+    peers = list(dict.fromkeys(peer_reports.send_file(path)[0] for path in peer_reports.CHARTER_PATH_RE.findall(charter)))
+    if disposition is None or not peers:
+        return []  # the charter problems already name the missing line or report path
+    role = disposition.upper()
+    seat = next((seat for seat in staffed if seat.role == role and seat.name in peers), None)
+    if seat is None:
+        return [f"staffing record has no {role} seat named {' or '.join(peers)}, the charter's report peer"]
+    head = EXACT_HEAD_RE.search(charter)
+    if role != "REVIEWER" or head is None:
+        return []
+    head_sha = head.group(1).lower()
+    problems = []
+    if seat.name != f"review-{head_sha[:12]}":
+        problems.append(f"REVIEWER seat {seat.name} must be named review-{head_sha[:12]} for the charter's exact head")
+    if seat.fields.get("head", "").lower() != head_sha:
+        problems.append(f"REVIEWER seat {seat.name} must record head={head_sha}, the charter's exact head")
+    return problems
+
+
 def _staffing_problems(
     text: str, disposition: str | None, staffing_path: Path, charter: str
 ) -> list[str]:
@@ -207,7 +229,7 @@ def _staffing_problems(
     if not staffed:
         return ["staffing record has no ENGINEER, REVIEWER, or ARCHITECT seat lines"]
 
-    problems: list[str] = []
+    problems = _dispatched_seat_problems(staffed, disposition, charter)
     required_keys = _required_keys()
     for seat_line in staffed:
         seat, line, fields = seat_line.role, seat_line.line, seat_line.fields

@@ -6,9 +6,12 @@ Fixtures under tests/fixtures/backends/herdr are hand-written shapes
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
+import tempfile
 import unittest
 from functools import partial
+from pathlib import Path
 from unittest import mock
 
 import support
@@ -316,11 +319,33 @@ class SendBlockTest(unittest.TestCase):
         self.assertEqual(
             a.send_block(LEAD, REPORT),
             backend.SendBlock(
-                'herdr agent prompt lead-demo "$(cat "/state/projects/demo/runs/r1/send-eng-a.txt")"',
+                '(out=$(herdr agent prompt lead-demo "$(cat "/state/projects/demo/runs/r1/send-eng-a.txt")" 2>&1); rc=$?; '
+                "printf '%s\\n' \"$out\"; case $rc:$out in 0:*) ;; *agent_blocked*) exit 9;; esac; exit $rc)",
                 'herdr notification show "eng-a: report send failed" --body "/state/projects/demo/runs/r1/report-eng-a.md" --sound request',
             ),
         )
         self.assertEqual(runner.calls, [])
+
+    def test_the_send_exits_blocked_only_on_a_blocked_refusal(self) -> None:
+        a, _ = adapter()
+        blocked = fixture("error-agent-blocked.stderr.json")
+        other = fixture("error-other.stderr.json")
+        for label, stderr, code, expected in (
+            ("sent", "", 0, 0),
+            ("blocked", blocked, 1, backend.BLOCKED_EXIT),
+            ("other error", other, 1, 1),
+            ("syntax error", "usage", 2, 2),
+        ):
+            with self.subTest(label), tempfile.TemporaryDirectory() as directory:
+                run_dir = Path(directory)
+                (run_dir / "send-eng-a.txt").write_text("PASS $HOME `id`", encoding="utf-8")
+                command = a.send_block(LEAD, f"{run_dir}/report-eng-a.md").send_command
+                fake = f'herdr() {{ printf "%s|" "$@"; printf %s {shlex.quote(stderr)} >&2; return {code}; }}; '
+                with support.guarded("sh"):
+                    ran = subprocess.run(["sh", "-c", fake + command], capture_output=True, text=True, check=False)
+                self.assertEqual(ran.returncode, expected, ran)
+                self.assertIn(f"agent|prompt|{LEAD}|PASS $HOME `id`|", ran.stdout)
+                self.assertEqual(ran.stderr, "")
 
     def test_block_refuses_unsafe_or_misshapen_inputs(self) -> None:
         a, _ = adapter()
