@@ -418,7 +418,7 @@ def _read_text(path: str | None, use_stdin: bool, origin: str) -> str:
 def _json_object(text: str, origin: str) -> dict[str, object]:
     try:
         value = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         raise _InputError(f"invalid JSON from {origin}") from None
     if not isinstance(value, dict):
         raise _InputError(f"input from {origin} is not a JSON object")

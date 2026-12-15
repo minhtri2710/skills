@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import io
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -14,7 +16,7 @@ safe_target = import_module("skills.destructive-guard.scripts.safe_target")
 
 
 def setUpModule() -> None:
-    support.never_run()
+    support.never_run("bash")
 
 
 class SafeTargetTest(unittest.TestCase):
@@ -176,6 +178,22 @@ class SafeTargetTest(unittest.TestCase):
     def test_matching_owner_evidence_is_accepted(self) -> None:
         target = self.root / "abc123"
         self.assertEqual(self.resolve(target, owner_file=".owner", expect_owner="worker-7"), target)
+
+    def test_owner_marker_cannot_borrow_another_directorys_evidence(self) -> None:
+        other = self.root / "other"
+        other.mkdir()
+        (other / ".owner").symlink_to(self.root / "abc123" / ".owner")
+        with self.assertRaises(safe_target.Refused):
+            self.resolve(other, owner_file=".owner", expect_owner="worker-7")
+
+    def test_command_substitution_cannot_select_a_different_directory(self) -> None:
+        candidate = str(self.root / "abc123") + "\n"
+        result = subprocess.run(
+            ["bash", "-c", 'target=$("$1" "$2" "$3" --root "$4") || exit $?; printf %s "$target"',
+             "check", sys.executable, safe_target.__file__, candidate, str(self.root)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
 
     def test_wrong_owner_evidence_is_refused(self) -> None:
         with self.assertRaises(safe_target.Refused):

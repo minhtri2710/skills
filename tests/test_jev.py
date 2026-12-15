@@ -627,6 +627,13 @@ class JevCliTest(unittest.TestCase):
                 self.assertNotIn(FAKE_KEY, out)
                 opened.assert_not_called()
 
+    def test_decoder_recursion_is_an_input_error(self) -> None:
+        # Not a JSON object, even on runtimes whose decoder handles deep arrays.
+        nested = "[" * 2500 + "]" * 2500
+        code, out, _ = support.run_main(main_code, ["fork", "--stdin"], nested)
+        self.assertEqual((code, out), (2, ""))
+        self.keychain.assert_not_called()
+
     def test_cli_usage_and_input_errors_exit_two_without_output_or_key(self) -> None:
         cases = (
             ([], None),

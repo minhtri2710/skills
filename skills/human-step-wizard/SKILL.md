@@ -21,6 +21,7 @@ Show the user the proposed stages in order so they can add, drop, or reorder the
 
 Done when each value has a human source, a sensitivity, and its intended
 destinations: local `.env`, a repository secret or variable, or a combination.
+For CI, agree on the exact github.com repository (`OWNER/REPO`) with the user.
 A stage that only performs an action need not capture a value.
 
 ## 2. Map each stage's path
@@ -35,18 +36,27 @@ question.
 
 Copy the template to a scratch path or `scripts/`, replace the example stage with
 one `stage` per step in dependency order, each at column 0 so `banner` counts it.
-Open the URL before asking for its value. Use `ask_secret` for a secret and
-`ask` for a non-secret. Use `write_env` only for a local destination,
-`set_secret` for a CI secret, and `set_var` only for a non-secret CI variable.
-A CI-only secret is not also written to `.env`. Gate irreversible actions with
-`if confirm ...; then ...; fi`: under `set -e`, a bare `confirm` would exit on
-"no" instead of skipping the action. Keep one task per stage.
+Keep one task per stage. Open the URL before asking for its value.
+
+- Local or local + CI: use `ask_secret` for secrets and `ask` otherwise, then
+  `write_env`. Enter keeps a saved value.
+- CI only: use `ask_ci_secret` for secrets and `ask_ci` otherwise. Enter asks
+  again. Never read or write `.env` for these values.
+- For each CI write, pass the agreed target to `set_secret OWNER/REPO NAME VALUE`
+  or, for non-secrets only, `set_var OWNER/REPO NAME VALUE`. Both helpers ask
+  the user to confirm the name and repository before writing with `gh --repo`.
+  Never take the target from `GH_REPO` or the current checkout.
+
+Gate other irreversible actions with `if confirm ...; then ...; fi`: under
+`set -e`, a bare `confirm` would exit on "no" instead of skipping the action.
+Only `y` or `yes` confirms. Enter declines a confirmation or continues a `pause`.
+EOF at any prompt aborts the wizard.
 
 ## 4. Verify statically and hand off
 
 `bash -n`, `shellcheck` when available, `chmod +x`. Never run it end to end: it
 opens browsers and blocks on input. Trace it instead: every value from step 1 is
-captured and lands where step 1 said, and every CI write matches the corresponding
-`secrets.*` or `vars.*` reference. Tell the user the command to run. The wizard
-is deleted when the job is done unless the user wants a repeatable setup path
-kept in the repository.
+captured and lands where step 1 said, and every CI write matches the agreed
+repository and `secrets.*` or `vars.*` reference. Tell the user the command to
+run. Delete the wizard when the job is done unless the user wants a repeatable
+setup path kept in the repository.

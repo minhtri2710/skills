@@ -21,7 +21,8 @@ That is how a cleanup routine removes the root instead of the leaf.
    misderived path usually collapses upward.
 3. **Evidence the target is yours**, read from the target itself only for an
    existing directory; read it from the parent for a symlink leaf, an existing
-   non-directory, or a not-yet-created leaf, never the root. Check it before the
+   non-directory, or a not-yet-created leaf, never the root. Require a regular
+   marker file, not a symlink to evidence elsewhere. Check it before the
    operation and before any teardown that would remove the evidence. Without it,
    "absent" and "not mine" are the same observation.
 
@@ -35,8 +36,10 @@ python3 <this-skill>/scripts/safe_target.py "$TARGET" \
   --owner-file .owner --expect-owner "$WORKER_ID"
 ```
 
-Exit `0` prints the checked target, `1` refuses, `2` means the check could not
-run and proves nothing. Import `resolve_target` for the same rule inside Python;
+The CLI refuses a resolved name ending in a newline: shell command substitution
+would strip it and select a different target. Exit `0` prints the checked target,
+`1` refuses, `2` means the check could not run and proves nothing.
+Import `resolve_target` for the same containment rule inside Python;
 port it directly in another language rather than weakening it. In the agent's own
 shell work, stop on a non-zero exit before the destructive command sees the path:
 

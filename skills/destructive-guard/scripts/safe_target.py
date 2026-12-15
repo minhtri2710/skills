@@ -82,8 +82,10 @@ def resolve_target(
             raise Refused(f"unproven owner: evidence would be read from the root itself: {root}")
         evidence = holder / owner_file
         try:
+            if evidence.is_symlink() or not evidence.is_file():
+                raise Refused(f"unproven owner: expected a regular marker file: {evidence}")
             owner = evidence.read_text(encoding="utf-8").strip()
-        except OSError as exc:
+        except (OSError, UnicodeError) as exc:
             raise Refused(f"unproven owner, evidence unreadable: {exc}") from exc
         if owner != expect_owner:
             raise Refused(f"unproven owner: {evidence}")
@@ -130,6 +132,10 @@ def main(argv: list[str] | None = None) -> int:
     except CannotCheck as exc:
         print(f"safe-target: cannot check: {exc}", file=sys.stderr)
         return 2
+    # Command substitution strips every trailing newline, not just the one we print.
+    if str(target).endswith("\n"):
+        print("safe-target: refusing: checked path ends in a newline", file=sys.stderr)
+        return 1
     print(target)
     return 0
 

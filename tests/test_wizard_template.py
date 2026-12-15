@@ -115,10 +115,42 @@ class WizardTemplateTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("TOKEN", result.stderr)
 
+    def test_eof_aborts_even_with_a_saved_value_or_inside_a_branch(self) -> None:
+        (self.dir / ".env").write_text("TOKEN=local-only\n")
+        for prompt in ('ask TOKEN "Paste:"', 'ask_secret TOKEN "Paste:"', 'confirm "Proceed?"', 'pause'):
+            with self.subTest(prompt=prompt):
+                result = self.run_bash(f'if {prompt}; then :; fi\necho continued')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("continued", result.stdout)
+                self.assertNotIn("local-only", result.stdout + result.stderr)
+
+    def test_enter_keeps_a_local_secret_continues_pause_and_declines_confirm(self) -> None:
+        (self.dir / ".env").write_text("TOKEN=saved\n")
+        result = self.run_bash(
+            'ask_secret TOKEN "Paste:"\n[[ "$TOKEN" == saved ]]\npause\nif confirm "Proceed?"; then exit 1; fi',
+            stdin="\n\n\n",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("saved", result.stdout + result.stderr)
+
+    def test_ci_prompts_reask_on_enter_without_reading_env(self) -> None:
+        (self.dir / ".env").write_text("TOKEN=local\nREGION=local\n")
+        bin_dir = self.fake_bin("grep", 'echo read > env-read\nexec /usr/bin/grep "$@"\n')
+        result = self.run_bash(
+            'ask_ci_secret TOKEN "Paste:"\nask_ci REGION "Region:"\n[[ "$TOKEN" == fresh && "$REGION" == west ]]',
+            stdin="\nfresh\n\nwest\n", path=f"{bin_dir}:/usr/bin:/bin",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.dir / "env-read").exists())
+        self.assertNotIn("fresh", result.stdout + result.stderr)
+
     def test_set_secret_records_skip_when_gh_is_absent(self) -> None:
-        result = self.run_bash('set_secret NAME value\nprintf "%s" "${SKIPPED[0]}"')
+        result = self.run_bash(
+            'set_secret team/app NAME value\nprintf "%s" "${SKIPPED[0]}"', stdin="y\n", path=str(self.dir),
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("GitHub secret NAME", result.stdout)
+        self.assertIn("gh secret set NAME --repo team/app", result.stdout)
         self.assertNotIn("value", result.stdout.split("GitHub secret NAME")[-1])
 
     def fake_bin(self, name: str, script: str) -> str:
@@ -129,9 +161,47 @@ class WizardTemplateTest(unittest.TestCase):
         tool.chmod(0o755)
         return str(bin_dir)
 
+    def test_github_writes_only_to_the_confirmed_repo(self) -> None:
+        bin_dir = self.fake_bin(
+            "gh",
+            '[ -z "$GH_REPO" ] && [ "$GH_HOST" = github.com ] || exit 1\n'
+            'if [ "$1" = auth ]; then exit 0; fi\n'
+            'printf "%s\\n" "$*" >> writes\n'
+            'if [ "$1" = secret ]; then cat > secret-input; fi\n',
+        )
+        result = self.run_bash(
+            'export GH_REPO=other/repo GH_HOST=other.test\n'
+            'set_secret team/app TOKEN private\nset_var team/app REGION west',
+            stdin="y\nyes\n", path=f"{bin_dir}:/usr/bin:/bin",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.dir / "writes").read_text().splitlines(), [
+            "secret set TOKEN --repo team/app",
+            "variable set REGION --repo team/app --body west",
+        ])
+        self.assertEqual((self.dir / "secret-input").read_text(), "private")
+        self.assertNotIn("private", result.stdout + result.stderr)
+
+    def test_github_requires_an_explicit_target_and_affirmative_reply(self) -> None:
+        bin_dir = self.fake_bin("gh", 'if [ "$1" != auth ]; then echo write >> writes; fi\n')
+        for setter in ("set_secret", "set_var"):
+            for repo, reply, abort in (("team/app", "\n", False), ("team/app", "y", True), ("app", "y\n", True)):
+                with self.subTest(setter=setter, repo=repo, reply=reply):
+                    result = self.run_bash(
+                        f'export GH_REPO=other/repo\n{setter} "{repo}" KEY value',
+                        stdin=reply, path=bin_dir,
+                    )
+                    self.assertEqual(result.returncode != 0, abort, result.stderr)
+                    self.assertFalse((self.dir / "writes").exists())
+                    if repo == "team/app":
+                        self.assertIn(f"github.com/{repo}", result.stdout)
+                        self.assertIn("KEY", result.stdout)
+
     def test_set_secret_skip_carries_the_gh_error(self) -> None:
         bin_dir = self.fake_bin("gh", 'if [ "$1" = auth ]; then exit 0; fi\ncat >/dev/null\necho "HTTP 403: no permission" >&2\nexit 1\n')
-        result = self.run_bash('set_secret NAME value\nprintf "%s" "${SKIPPED[0]}"', path=f"{bin_dir}:/usr/bin:/bin")
+        result = self.run_bash(
+            'set_secret team/app NAME value\nprintf "%s" "${SKIPPED[0]}"', stdin="y\n", path=f"{bin_dir}:/usr/bin:/bin",
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("HTTP 403", result.stdout)
         self.assertNotIn("gh not ready", result.stdout)

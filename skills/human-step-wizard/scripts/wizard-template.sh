@@ -69,10 +69,13 @@ open_url() {
   warn "couldn't open a browser; visit it manually: $url"
 }
 
+# A failed read must stop the wizard even in an if, where set -e is disabled.
+_abort() { printf '\nwizard: %s\n' "$1" >&2; exit 1; }
+
 # pause "msg" waits for the human to confirm they've done the manual part.
 pause() {
   printf '  %s%s%s ' "$DIM" "${1:-Press Enter to continue}" "$RESET"
-  read -r _ || true
+  read -r _ || _abort "input closed during pause"
 }
 
 # confirm "question" is a y/N gate; returns success on yes. The script runs
@@ -81,8 +84,8 @@ pause() {
 confirm() {
   local reply=""
   printf '  %s? %s [y/N] ' "$YELLOW" "$1"
-  read -r reply || true
-  [[ "$reply" =~ ^[Yy] ]]
+  read -r reply || _abort "input closed during confirmation"
+  [[ "$reply" =~ ^[Yy]([Ee][Ss])?$ ]]
 }
 
 # _existing KEY prints the saved value with one layer of quotes removed.
@@ -99,29 +102,21 @@ _existing() {
   printf '%s' "$value"
 }
 
-# _read_value KEY "Prompt" SECRET reads a value into $KEY; SECRET=1 hides the
-# input. Offers the existing .env value as a default (Enter keeps it) and
-# re-asks while the answer is empty and no saved value exists.
+# _read_value KEY "Prompt" SECRET [DEFAULT] hides input for SECRET=1.
+# Enter accepts a nonempty default or asks again.
 _read_value() {
-  local key="$1" prompt="$2" secret="$3" current input eof
-  current=$(_existing "$key" || true)
+  local key="$1" prompt="$2" secret="$3" current="${4:-}" input
   while :; do
-    eof=0
     if [[ -n "$current" ]]; then
       printf '  %s%s%s %s[Enter keeps current]%s ' "$BOLD" "$prompt" "$RESET" "$DIM" "$RESET"
     else
       printf '  %s%s%s ' "$BOLD" "$prompt" "$RESET"
     fi
     if [[ "$secret" == 1 ]]; then
-      IFS= read -rs input || eof=1
+      IFS= read -rs input || _abort "input closed while reading $key"
       printf '\n'
     else
-      read -r input || eof=1
-    fi
-    if (( eof )); then
-      if [[ -n "$current" ]]; then input="$current"; break; fi
-      printf 'wizard: required value %s was not provided\n' "$key" >&2
-      return 1
+      read -r input || _abort "input closed while reading $key"
     fi
     if [[ -n "$input" ]]; then break; fi
     if [[ -n "$current" ]]; then input="$current"; break; fi
@@ -130,11 +125,13 @@ _read_value() {
   printf -v "$key" '%s' "$input"
 }
 
-# ask KEY "Prompt" reads a visible value into $KEY.
-ask() { _read_value "$1" "$2" 0; }
+# Only local destinations offer a saved .env value.
+ask()        { _read_value "$1" "$2" 0 "$(_existing "$1" || true)"; }
+ask_secret() { _read_value "$1" "$2" 1 "$(_existing "$1" || true)"; }
 
-# ask_secret KEY "Prompt" is like ask, but input is hidden.
-ask_secret() { _read_value "$1" "$2" 1; }
+# CI-only prompts always require fresh input.
+ask_ci()        { _read_value "$1" "$2" 0; }
+ask_ci_secret() { _read_value "$1" "$2" 1; }
 
 # write_env swaps in its own EXIT/INT/TERM traps while the temp file exists and
 # puts the caller's back afterwards; on an abnormal exit it also runs the
@@ -173,32 +170,42 @@ write_env() {
 # _gh_ready succeeds when gh is installed and authenticated.
 _gh_ready() { command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; }
 
-# set_secret NAME VALUE sets a GitHub Actions repo secret via gh. Falls back
-# to a warning (and records it) if gh is unavailable, unauthenticated, or fails;
-# the warning carries gh's own error.
+_confirm_gh_write() {
+  local repo="$1" kind="$2" name="$3"
+  [[ "$repo" =~ ^[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9._-]+$ ]] || _abort "expected OWNER/REPO"
+  if confirm "Set GitHub $kind $name in github.com/$repo?"; then return 0; fi
+  note "GitHub $kind $name left unchanged."
+  return 1
+}
+
+# set_secret OWNER/REPO NAME VALUE sends the secret on stdin, never in argv.
 set_secret() {
-  local name="$1" value="$2" reason="gh not ready"
+  local repo="$1" name="$2" value="$3" reason="gh not ready"
+  local -x GH_REPO='' GH_HOST=github.com
+  _confirm_gh_write "$repo" secret "$name" || return 0
   if _gh_ready; then
-    if reason=$(printf '%s' "$value" | gh secret set "$name" 2>&1 >/dev/null); then
+    if reason=$(printf '%s' "$value" | gh secret set "$name" --repo "$repo" 2>&1 >/dev/null); then
       WRITTEN_SECRET+=("$name")
       printf '  %s✓ set%s GitHub secret %s\n' "$GREEN" "$RESET" "$name"
       return
     fi
   fi
-  SKIPPED+=("GitHub secret $name (set it manually: gh secret set $name)")
+  SKIPPED+=("GitHub secret $name (set it manually: GH_REPO= GH_HOST=github.com gh secret set $name --repo $repo)")
   warn "skipped GitHub secret $name: ${reason//$'\n'/ }; set it later"
 }
 
-# set_var NAME VALUE sets a GitHub Actions repo variable (non-secret).
+# set_var OWNER/REPO NAME VALUE sets a non-secret GitHub Actions variable.
 set_var() {
-  local name="$1" value="$2" reason="gh not ready"
+  local repo="$1" name="$2" value="$3" reason="gh not ready"
+  local -x GH_REPO='' GH_HOST=github.com
+  _confirm_gh_write "$repo" variable "$name" || return 0
   if _gh_ready; then
-    if reason=$(gh variable set "$name" --body "$value" 2>&1 >/dev/null); then
+    if reason=$(gh variable set "$name" --repo "$repo" --body "$value" 2>&1 >/dev/null); then
       printf '  %s✓ set%s GitHub variable %s\n' "$GREEN" "$RESET" "$name"
       return
     fi
   fi
-  SKIPPED+=("GitHub variable $name")
+  SKIPPED+=("GitHub variable $name in github.com/$repo")
   warn "skipped GitHub variable $name: ${reason//$'\n'/ }; set it later"
 }
 
@@ -232,12 +239,9 @@ step "Click 'Reveal test key' on the Secret key row, then copy it."
 ask_secret STRIPE_SECRET_KEY "Paste the secret key:"
 write_env STRIPE_PUBLISHABLE_KEY "$STRIPE_PUBLISHABLE_KEY"
 write_env STRIPE_SECRET_KEY "$STRIPE_SECRET_KEY"
-set_secret STRIPE_SECRET_KEY "$STRIPE_SECRET_KEY"   # CI needs this one
-if confirm "Also set the repository variable STRIPE_PUBLISHABLE_KEY for GitHub Actions?"; then
-  set_var STRIPE_PUBLISHABLE_KEY "$STRIPE_PUBLISHABLE_KEY"
-else
-  note "Repository variable left unchanged."
-fi
+ci_repo="<owner>/<repo>"  # Replace with the agreed GitHub repository.
+set_secret "$ci_repo" STRIPE_SECRET_KEY "$STRIPE_SECRET_KEY"
+set_var "$ci_repo" STRIPE_PUBLISHABLE_KEY "$STRIPE_PUBLISHABLE_KEY"
 # ──────────────────────────────────────────────────────────────────────────
 
 finish

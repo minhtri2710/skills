@@ -20,11 +20,16 @@ step() {
 capture() {
   local var="$1" question="$2" answer="" line
   printf '\n>>> %s\n' "$question"
+  printf '%s\n' 'Answers are echoed. Redact before typing; omit secrets, personal data and raw logs.'
   while :; do
     if ! IFS= read -r -p "    > " line; then break; fi
     [[ -z "$line" ]] && break
     if [[ -n "$answer" ]]; then answer+='\n'; fi
     answer+="$line"
+    if (( ${#answer} > 256 )); then
+      printf '%s\n' 'hitl-loop: observation exceeds 256 characters; use a short code or category' >&2
+      exit 2
+    fi
   done
   printf -v "$var" '%s' "$answer"
   captured+=("$var")
@@ -33,7 +38,7 @@ capture() {
 # --- edit below ---
 step "Open the app at http://localhost:3000 and sign in."
 capture ERRORED "Click 'Export'. Did it throw an error? (y/n)"
-capture ERROR_MSG "Paste the error message (or 'none'):"
+capture ERROR_MSG "Give only the error category or short public code (or 'none'):"
 # --- edit above ---
 
 printf '\n--- Captured ---\n'
