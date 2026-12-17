@@ -20,7 +20,7 @@ A skill with branches covers a few related tasks; [Branches](#branches) lists th
 
 | Skill | Use it to |
 | --- | --- |
-| [`design`](skills/design/SKILL.md) | Settle or question a design: an API contract, a module interface, a whole-project premise audit, whether one mechanism is necessary, or a disposable prototype. |
+| [`design`](skills/design/SKILL.md) | Settle or question a design: a domain model, an API contract, a module interface, a whole-project premise audit, whether one mechanism is necessary, or a disposable prototype. |
 | [`planning`](skills/planning/SKILL.md) | Plan work before it starts: resolve open questions with the user, split a requirement into modules, chart a large effort, and record terms and decisions. |
 
 ### Implement and diagnose
@@ -66,17 +66,18 @@ Each branch has its own file; its skill's `SKILL.md` chooses among them.
 
 | Skill | Branch | Use it to |
 | --- | --- | --- |
+| `design` | [`domain-model-design`](skills/design/references/domain-model-design.md) | Model facts, owners, legal transitions and invariants under competing writes and retries. |
 | `design` | [`api-contract-design`](skills/design/references/api-contract-design.md) | Define an HTTP or RPC contract, including validation, errors, pagination, and safe retries. |
-| `design` | [`deep-module-design`](skills/design/references/deep-module-design.md) | Design an in-process interface that hides complexity from its callers. |
+| `design` | [`deep-module-design`](skills/design/references/deep-module-design.md) | Design an in-process interface or seam that hides complexity from its callers. |
 | `design` | [`architecture-premise-audit`](skills/design/references/architecture-premise-audit.md) | Check whether a whole project is built around the right kind of system. |
-| `design` | [`decision-premise-check`](skills/design/references/decision-premise-check.md) | Judge whether one named design mechanism is necessary, with the simplest alternative and a reversal condition. |
+| `design` | [`decision-premise-check`](skills/design/references/decision-premise-check.md) | Judge whether one named design mechanism is necessary, with the simplest alternative and a reversal condition; the premise audit reuses it per candidate. |
 | `design` | [`throwaway-prototype`](skills/design/references/throwaway-prototype.md) | Answer one design question with a disposable logic demo or alternative UI layouts. |
-| `planning` | [`design-grilling`](skills/planning/references/design-grilling.md) | Resolve open design questions with the user before writing a spec or code. |
+| `planning` | [`design-grilling`](skills/planning/references/design-grilling.md) | Interview the user to resolve open design questions before writing a spec or code. |
 | `planning` | [`capability-map`](skills/planning/references/capability-map.md) | Split one requirement into independently testable modules and order their dependencies. |
 | `planning` | [`effort-charting`](skills/planning/references/effort-charting.md) | Map open decisions in a large effort, then split the agreed spec into deliverable slices. |
 | `planning` | [`decision-record-discipline`](skills/planning/references/decision-record-discipline.md) | Record project terms, consequential decisions, and durable reasons for rejecting a proposal. |
 | `diagnosis` | [`bug-diagnosis`](skills/diagnosis/references/bug-diagnosis.md) | Reproduce a hard bug with a repeatable pass/fail signal before testing causes. |
-| `diagnosis` | [`performance-verification`](skills/diagnosis/references/performance-verification.md) | Measure a bottleneck and keep a fix only if its improvement exceeds the noise. |
+| `diagnosis` | [`performance-verification`](skills/diagnosis/references/performance-verification.md) | Compare performance on equivalent work and keep a fix only if its gain beats the noise. |
 | `diagnosis` | [`telemetry-questions-first`](skills/diagnosis/references/telemetry-questions-first.md) | Add logs, metrics, and traces that answer specific on-call questions. |
 | `frontend` | [`frontend-design`](skills/frontend/references/frontend-design.md) | Build a UI change and verify its layout, states, and interactions in the rendered result. |
 | `frontend` | [`motion-design`](skills/frontend/references/motion-design.md) | Build web motion and gestures that pass a frequency and purpose gate, with shared timing values. |

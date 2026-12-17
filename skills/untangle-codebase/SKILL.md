@@ -31,12 +31,17 @@ the edit sites, the places edited for one requirement change. Take them in
 this order, since what the first removes need not be read for the others.
 
 1. Idle code: no change to a requirement would ever lead anyone to edit it.
-   The deletion test of deep-module-design (`design` skill) confirms it.
+   Use the deletion test of deep-module-design (`design` skill) to see where
+   complexity goes; check actual consumers before calling code idle.
 2. Unlinked edit sites: for one requirement change, starting at one site and
    following what the code references does not arrive at the rest, as when one
    module writes a format that another reads and no definition is shared.
 3. Unearned edit site: edited or re-verified only for what it is attached to,
    its own requirement unchanged (reporting code that follows storage layout).
+
+Trace a changed value in both directions: where does it come from, and who can
+change it? Look for layers that only forward it and copies kept in sync by
+hand. Log the concrete missed update or needless edit, not a count of layers.
 
 A special case is code that would be deleted, by itself, if one situation
 stopped occurring. Log each, and ask in step 3 what the system would have to
@@ -53,8 +58,9 @@ shows what changes together. Done when a full pass adds no finding.
 
 Regroup the log by decision: the fewest that remove the findings. Design for
 today's requirements, not as a patch on the present shape; one decision that
-dissolves several findings beats one repair each. Test each decision with the
-change question. Show the regrouped log to the user and wait for the go,
+dissolves several findings beats one repair each. Try removing a forwarding
+layer or deriving a copy from its owner before adding a new abstraction. Test
+each decision with the change question. Show the log to the user and wait,
 unless the invocation already asked for the changes; even then, put to the
 user before step 4 any decision that changes behaviour others can observe (a
 public interface, stored data, a wire format). A survey with nothing worth a
@@ -62,6 +68,12 @@ decision ends the skill here, a valid result. Done when every finding ends
 under exactly one decision or under a line saying why it stays.
 
 ## 4. Cut
+
+For a mechanical sweep within one decision, prefer a repeatable transformation
+to many hand edits. Check it on a representative fixture against a worked
+example, then run it again to prove it leaves the result alone. Check the diff
+against the caller inventory for omissions and unintended matches. Review
+ambiguous cases individually.
 
 One decision at a time, each as one complete change: new shape, every caller
 updated, old path deleted in the same change (no adapter between, unless the
@@ -102,4 +114,5 @@ or open a pull request unless asked.
 - Stale docs, plans, scripts, or debris: repo-refresh, which removes what is no
   longer true around production code; this restructures that code.
 - One named module or seam to design: deep-module-design (`design` skill).
+- Whether one named mechanism should exist at all: decision-premise-check (`design` skill).
 - A doubt the system is the right kind of system: architecture-premise-audit (`design` skill).

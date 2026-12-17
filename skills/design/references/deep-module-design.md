@@ -25,13 +25,18 @@ locality. Use the terms below exactly in every proposal.
 - Depth belongs to the interface. A deep module may be built from small internal
   parts with internal seams its own tests use; those stay out of the interface.
 - Deletion test: imagine deleting the module. If complexity vanishes, it was a
-  pass-through; if it reappears across callers, it earns its keep.
+  pass-through; if it reappears across callers, it earns its keep. This is a
+  locality heuristic for the shape of code that exists. Whether the mechanism
+  should exist at all, against the need and the simplest alternative, is
+  decision-premise-check.
 - The interface is the test surface. Needing to test past it means the module is
   the wrong shape.
 - One adapter is a hypothetical seam; two adapters make it real. Add a port only
   when at least two adapters exist now, typically production and test.
-- Testable interfaces accept dependencies instead of constructing them, return
-  results instead of mutating arguments, and keep the surface small.
+- Trace a common call and a failure from the caller's side. Count the setup,
+  ordering and recovery rules a caller must remember, not just the methods.
+  Accept dependencies, return results rather than mutating arguments, and
+  keep state as local as its lifetime permits.
 
 ## Deepening a cluster
 
@@ -67,17 +72,17 @@ a later scan does not raise the same candidate.
 ## Design it twice
 
 To compare interfaces for a chosen candidate, first write the constraints, the
-dependency categories, and a rough sketch that grounds them. Then brief 3 or more
-parallel subagents with the file paths, coupling details, dependency categories,
-this vocabulary, and the project's own domain terms (from its glossary, where it
-has one), each under a different constraint:
+dependency categories and a representative call in the project's domain terms.
+Sketch two or three genuinely different interfaces against the same call, each
+under a different constraint:
 
 - minimize the interface to 1-3 entry points;
 - maximize flexibility across use cases;
 - make the most common caller trivial;
 - design around ports and adapters for cross-seam dependencies, when relevant.
 
-Each returns the interface with invariants and error modes, a caller example, what
-hides behind the seam, the dependency strategy, and where leverage is thin. Compare
-the designs by depth, locality, and seam placement, then give one recommendation,
-proposing a hybrid when parts combine well.
+For each show invariants and error modes, the call, what hides behind the seam,
+the dependency strategy and where leverage is thin. Compare depth, locality
+and seam placement. If a novel design turns on a fact a sketch cannot settle,
+name the smallest experiment that distinguishes the options. Recommend one
+design and say which caller or constraint decided it.

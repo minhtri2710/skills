@@ -27,13 +27,18 @@ and state the assumption at the top.
   generalising for a later need. A prototype that needs tests is no longer one.
 - Surface the full relevant state after every action or on every variant switch.
 
+When there is no precedent and the choice depends on how alternatives behave,
+run the same revealing scenario against two or three different designs. Name
+what would favor each before comparing them. One demo suffices when only one
+model is in question.
+
 ## Logic demo
 
 Put the logic in one `<script>` block as a small pure module: a reducer
 `(state, action) => state`, an explicit state machine, a set of pure functions, or
 a class with a clear method surface — whichever fits the question, not whichever
 is easiest to wire. It touches no DOM; the page calls in and nothing flows back.
-That is what lets the validated module lift into the real codebase intact.
+That keeps the model under discussion separate from the controls driving it.
 
 The page is plain HTML, CSS, and JS with everything inline, written in domain
 language, laid out top to bottom: the question; the current state as labelled

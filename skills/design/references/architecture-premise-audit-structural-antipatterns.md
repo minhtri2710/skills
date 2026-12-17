@@ -1,7 +1,9 @@
 # Structural Misfit And Avoidable-Tax Catalog
 
 Use this catalog as search lenses, not a checklist that every design must satisfy.
-Report only patterns supported by the bounded checkpoint.
+Report only patterns supported by the bounded checkpoint. A lens helps find a
+candidate; whether the mechanism is necessary is decided by the mechanism test in
+[decision-premise-check.md](decision-premise-check.md), not by a lens matching.
 
 ## Causal mechanism
 

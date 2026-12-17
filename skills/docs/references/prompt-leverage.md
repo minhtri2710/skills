@@ -6,7 +6,12 @@ and keep the edit small.
 
 ## Upgrade the prompt
 
-1. Identify the task, the result the user wants, and the constraints that must survive.
+1. Identify the task, the result the user wants, and the constraints that must
+   survive. If a phrase could describe different problems, name the plausible
+   readings and the observation that separates them. For example, “slow export”
+   could mean time waiting to start or time processing rows. Use the supplied
+   evidence to narrow it; otherwise make the distinction the first check in
+   the prompt instead of prescribing a fix.
 2. Use [the framework](prompt-leverage-framework.md) to fill gaps. Add context or tool
    requirements only where they affect correctness. For a non-trivial task, name
    the observable check that decides when the work is done.

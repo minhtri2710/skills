@@ -22,7 +22,9 @@ Maintenance is complete only when every mapped feature has one of those explicit
 
 ## Drive, evidence, and cleanup
 
-Drive the real user-facing route, not an internal setter or a test-only endpoint. Capture the action and its result, then confirm the relevant side effect through a separate read-only view. Name the evidence location and associate each artifact with its feature ID and route. Keep evidence outside disposable application state.
+Drive the real user-facing route, not an internal setter or a test-only endpoint. Capture the action and its result, then confirm the relevant side effect through a separate read-only view. Use a fresh input or a before/after read so a stale result cannot pass. If the observation disagrees with the action, verify the target, run identity and observation path before attributing a product fault.
+
+Name the evidence location and associate each artifact with its feature ID and route. Keep evidence outside disposable application state.
 
 Use only an instance and state isolated for this run. Do not drive a shared user instance. Stop only processes this run started and still owns; never identify a process by name or kill a matching process. For computed cleanup paths, first establish that the resolved target is a child of the run's designated disposable root, reject symlinks or escapes, and verify run-ownership evidence before removal. Act on the checked path. If containment or ownership is uncertain, refuse cleanup and report the residue. Verify evidence exists before and after every cleanup, including cleanup following a failed iteration.
 

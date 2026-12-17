@@ -72,11 +72,23 @@ then targeted logs at the boundaries that separate hypotheses. Tag every debug l
 with one unique prefix such as `[DEBUG-a4f2]` so cleanup is one grep. For
 performance, measure a baseline and bisect instead of logging.
 
+If two fixes assumed the same thing and failed the same check, pause before a
+third. Write down the shared assumption. Name and run a probe whose result
+would differ if it were false. Compare which inputs, workers or phases fail,
+not just the count. If the assumption fails, rebuild the hypotheses around
+what the failures share. If the probe is blocked, report the missing evidence
+instead of patching on that assumption again.
+
 ## 5. Fix with a regression test
 
-Fix the root cause at the shared mechanism every caller routes through. Turn the
-minimised repro into a failing test at a seam that exercises the real bug pattern,
-watch it fail, fix, watch it pass, then re-run the original un-minimised loop.
+Trace the first violation of the contract. If the triggering state is valid,
+fix the consumer that mishandles it. If it is impossible by contract, fix the
+producer that admitted it; a guard at the crash site alone would hide it.
+Keep required boundary defenses. Trace other paths with the same fault and
+fix it once where they converge.
+
+Turn the minimised repro into a failing test at a seam that exercises the real
+bug pattern. Watch it fail, fix, watch it pass, then re-run the original loop.
 Trust a red that rests on a change to source or a fixture (a revert of the fix,
 an edited input) only after a comparison with the untouched state shows the
 change took effect; a change that did not take effect gives a red or a green

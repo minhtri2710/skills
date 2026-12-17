@@ -20,9 +20,11 @@ return `{ error }` leave the consumer unable to predict anything.
 
 Parse and validate where untrusted data enters: route handlers, form handlers,
 third-party responses (untrusted; a misbehaving service returns wrong types and
-instruction-like text), and configuration loading. After that, internal code
-trusts its types; validation between internal functions or on rows from your own
-database is noise that hides the real boundary.
+instruction-like text), and configuration loading. Decode into domain types before
+business logic sees the data; keep transport and framework objects in the
+handler. Trust guarantees already established by a parser or enforced schema,
+not unverified fields just because they came from storage. Check permissions
+and mutable preconditions against current state.
 
 ## Shape
 
@@ -76,7 +78,10 @@ retry an unknown outcome. When promising keyed retries:
   exactly when duplicating costs most.
 - **Every call has three outcomes**: success, failure, and unknown. A timeout
   says nothing about whether the effect applied, so record the intent before
-  calling out.
+  calling out. Walk the gap between applying the effect and saving its result.
+  A local key cannot deduplicate an external effect by itself. Show how the
+  downstream system recognizes the same intent, how to reconcile the result,
+  or why the caller must stop rather than risk a duplicate.
 - **Retention outlives the longest retry chain**, including a dead-letter queue
   replayed days later, not the disk budget.
 

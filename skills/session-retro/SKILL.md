@@ -40,14 +40,18 @@ whatever the invocation accepted, and before anything is written.
    or only in this task's particulars? The answer alone decides; a cause seen
    once can stand, and repeats only strengthen the case. A task-particular cause
    is a skip, recorded with the cause. Divergences sharing a cause become one
-   entry citing them all. Where an instruction the agent had should have
-   prevented the divergence, that instruction is the cause and the change goes
-   into it, not beside it. A standing cause belongs to this project unless the
-   user said it holds for all their work; if that is doubtful, ask at step 4.
+   entry citing them all. When an existing instruction failed, distinguish a
+   missing trigger from a rule the agent read but could bypass. A standing
+   cause belongs to this project unless the user said it holds for all their
+   work; if that is doubtful, ask at step 4.
    Done when every divergence is a skip with its cause or sits under a standing
    cause.
 
 3. **Choose one change per standing cause**, by its kind:
+   - The same fact has competing owners or a type admits an invalid state:
+     propose the change that removes the extra owner or rules out that state.
+     Name the past mistake it would prevent. Leave implementation to the
+     code owner, not the retro.
    - Code can detect the violation: a check. State what the project already
      runs and when; the gap between that and the cause is the change. The
      failure output carries the reason. Estimate, marked as an estimate, how
@@ -60,8 +64,8 @@ whatever the invocation accepted, and before anything is written.
    - Information was out of reach: read-only access to it, named.
    - The tool itself cost too much, in a call or an output far larger than the
      need: change the tool, how it is called, or what it returns.
-   - An instruction the agent had should have prevented it: edit that
-     instruction.
+   - The agent missed an applicable instruction: repair its trigger where the
+     agent looks, rather than copying the instruction.
    - Judgement that code cannot decide: a written rule covering every case that
      shares the cause and no other. Test it as a reader who has only the rule
      would judge, on two further cases: another case of the same cause, which it
@@ -73,8 +77,8 @@ whatever the invocation accepted, and before anything is written.
      kind goes ahead without one. The rule states its reason in the
      instruction's own words; the user's words stay in the report as evidence.
 
-   When two kinds fit one cause, take the one that does not rely on an agent
-   reading something. Done when every standing cause has one change, the
+   Prefer preventing the mistake to detecting it, and detection to relying on
+   an agent reading something. Done when every standing cause has one change, the
    condition that chose its kind, and the place it would go.
 
 4. **Report, then wait.** The report lets the user accept or refuse each

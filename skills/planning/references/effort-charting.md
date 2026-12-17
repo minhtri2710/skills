@@ -62,7 +62,10 @@ Once nothing remains to decide, split the approved spec into vertical slices:
 - each is sized to one fresh context;
 - any prefactoring that makes the change easy comes first, as its own slice; it
   shows only in the code the spec touches, so read that code before slicing;
-- each declares its blocking edges; a slice with none can start now.
+- name the observation that proves each slice works and the check that must
+  pass before a dependent slice can rely on it;
+- declare the blocking edges. If a new question arises, pause only dependent
+  slices. Work already authorized and independent of the answer can proceed.
 
 Present the breakdown as a numbered list with title, blocked-by, and the
 end-to-end behavior it delivers, and iterate until the user approves granularity
@@ -72,6 +75,8 @@ line numbers, or implementation code, which go stale; a decision that is itself
 code is reached by naming the decision ticket that records it. Each ticket ends
 with its acceptance criteria, each verifiable alone, and a list of what it
 leaves out, so the ticket's own text shows the slice stands alone and tells a
-later agent where it stops. Work the frontier. A wide mechanical refactor whose
-blast radius no slice can land green is one ticket done in one cut, updating
-every caller; it is not staged behind a parallel old form.
+later agent where it stops. Work the frontier. When a contract and all its
+callers must switch together, keep them in one ticket rather than shipping a
+temporary second path. Inside that cut, name what may break between steps,
+how to check each part and how to recover. Require the integrated checks on
+the final shape before handing it off.

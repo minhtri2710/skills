@@ -62,12 +62,15 @@ more available; keep one only as a hard guardrail, paired with the positive targ
   config, `--help`) to the environment and record only what looking cannot find:
   unwritten conventions, reasons, gotchas. Of what looking cannot find, record
   stable facts, not lists of instances that go stale (today's failing tests).
-- Test each sentence against the default: if the model already behaves that way
-  without it, delete the whole sentence. The test is model-relative and settled by
-  running the document, not by debate: observe whether the situation the sentence
-  targets arose, whether the agent read or used it, and whether its action
-  changed. Check a kept sentence also on a task it does not target, since it can
-  add work there. Test sentences one at a time; a bundled sentence hides its own
-  cost. A leading word too weak to move the default gets a stronger word.
+- When code can enforce a recurring rule, prefer one owner, a type or a check
+  that names the remedy. Remove the instruction only after the replacement
+  rejects a real violation. Never infer that a safety or permission rule is
+  redundant because a sample of tasks didn't exercise it.
+- For judgement calls, name the decision the sentence should change. Compare
+  the same task and model with and without it, one change at a time. Check
+  that the situation arose, the agent reached the text and the action changed;
+  a missed pointer is not evidence against the rule. Include a nearby task
+  where the instruction should do nothing. If the runs disagree, report the
+  uncertainty rather than pruning on a single win.
 - Remove lines that went stale or never bore on the task; stale layers settle
   because adding feels safe and removing feels risky.

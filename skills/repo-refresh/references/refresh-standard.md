@@ -80,6 +80,9 @@ public, security, wire, storage, migration, or machine contract.
 - Do not create a debt register to excuse debt that can be removed now.
 - Do not retain a mechanism because deleting it would make an old proof fail.
 - Do not create new abstractions merely to preserve a stale interface.
+- When a production mechanism's necessity is unresolved, report it with a pointer
+  to decision-premise-check (`design` skill) instead of redesigning it in the
+  refresh.
 - Empty folders, obsolete taxonomy, dead commands, and reproducible reports are
   cleanup failures, not harmless residue.
 - When uncertain, preserve unique current truth but delete redundant narrative.

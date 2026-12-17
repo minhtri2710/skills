@@ -7,7 +7,10 @@ mocks into a repository-wide proof audit.
 1. Name the claim and production behavior that makes it true.
 2. Identify the cited proof.
 3. State what the proof actually observes: behavior, machine-readable contract, performance, or proxy text/metadata.
-4. Apply deletion sensitivity: would it still pass if the claimed behavior disappeared?
+4. Try two counterexamples on paper: break the result (including a skipped or
+   doubled effect) and change only the internals. The first should turn the
+   test red, the second should leave it green. Treat ordering or structure as
+   observable when the contract itself requires it.
 5. Check whether expected values come from independent truth.
 6. Choose `keep`, `replace`, `demote`, `closeout-only`, `delete`, or `escalate`.
 

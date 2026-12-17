@@ -38,13 +38,17 @@ Build order: identity → billing, notifications → reporting
 - **Stable ids.** Kebab-case, chosen once, never renamed mid-initiative; specs,
   tickets, and reviews select work by id instead of guessing which document is
   current.
-- **One-way dependencies, no cycles.** If two modules each need the other, they
-  are one module; merge them rather than adding an indirection to break the loop.
+- **One-way dependencies, no cycles.** If two modules each need the other,
+  identify which owns each fact and move misplaced decisions to that owner.
+  Merge responsibilities that must change together to protect one invariant;
+  don't hide a cycle behind a forwarding module.
 - **Interfaces live at the boundary.** The map records that `billing` depends on
   `identity`; the contract between them belongs to the provider's design, not to
   the map.
 - **Build order is topological.** Every module appears after everything it
-  depends on; independent modules on the same line can be built in parallel.
+  depends on. Before scheduling peers together, check for shared writes to
+  schemas, generated files or fixtures. Separate independent outputs; schedule
+  a shared contract once before its consumers.
 
 Every `Depends on` id names a module in the table.
 

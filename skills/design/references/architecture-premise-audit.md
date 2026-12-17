@@ -68,11 +68,14 @@ A slice may cross modules, and one module may contain several slices.
    the two promoted it. A comparison you cannot settle either way is a candidate,
    not a dismissal.
 5. **Deep-check serious candidates.** For each one, trace real callers and
-   consumers, name the hidden premise the mechanism would have to be true for and
-   the ongoing tax the product pays for it, name the exact amplification route,
-   construct the cleaner counterfactual, identify machinery that disappears, give
-   the strongest counterargument, and state evidence that would falsify the
-   finding.
+   consumers, then read and apply the procedure in
+   [decision-premise-check.md](decision-premise-check.md). Use its pivotal
+   assumptions as the hidden premise and its alternative as the counterfactual.
+   Record the ongoing tax, exact amplification route, machinery removed or
+   relocated, strongest counterargument, and evidence that would falsify the
+   finding. Distinguish that evidence from a future change that would reverse
+   the recommendation. Carry a decisive unknown and its check into step 7 as
+   `INSUFFICIENT_EVIDENCE`.
 6. **Check coverage.** Stop only when every row step 3 recorded in the coverage
    ledger — in all nine of its categories, not a subset — has been carried into a
    comparison at step 4 or 5, or carries a stated exclusion with the rule that

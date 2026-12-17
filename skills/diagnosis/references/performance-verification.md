@@ -5,9 +5,14 @@ matters, and keep only changes that beat the noise.
 
 ## 1. Measure the baseline
 
-Record one command, its conditions, and a fixed budget (wall-clock, sample count,
-or request count), repeated enough to know the run-to-run variance. Choose the
-starting measurement by symptom:
+State the decision, the metric and the smallest difference that would change
+it. Record the command, workload and fixed budget (time, samples or requests).
+Read the timer and counters: does the interval include consuming the result,
+not just scheduling the work? Count completions, errors and retries, and check
+outputs against expected values. Fast failures and skipped work are not wins.
+For writes or uncertain effects, establish authorization and isolation before
+the first run. Repeat the baseline to establish normal variation before tuning.
+Choose the starting measurement by symptom:
 
 - slow first load: bundle size, TTFB in the network waterfall, render-blocking
   resources;
@@ -23,8 +28,12 @@ and never infer a metric from reading code.
 
 ## 2. Identify the bottleneck
 
-Name the specific cause from the measurement before changing code. For a slow
-query, start with a non-executing plan (PostgreSQL `EXPLAIN`, not `ANALYZE`).
+Use a separate profile or counters to identify what limits throughput or
+latency, including a saturated load generator. Check plausibility: removing a
+10 ms step cannot by itself save 40 ms on a serial path. Measure the path a
+user waits on before projecting a microbenchmark gain onto it.
+
+For a slow query, start with a non-executing plan (PostgreSQL `EXPLAIN`, not `ANALYZE`).
 `EXPLAIN ANALYZE` executes the statement. For writes, volatile functions or
 unknown effects, measure only on an authorized, isolated copy with external
 effects contained; rollback cannot undo sequence advances or external sends.
@@ -49,21 +58,26 @@ concurrent misses. Values whose staleness is a correctness bug are never cached.
 
 ## 3. Fix one thing
 
-Change one variable per measurement. Bundled changes produce one number that no
-single change can claim.
+For a measurement-only request, leave the code alone. Otherwise change one
+variable per measurement. Bundled changes produce one number that no single
+change can claim.
 
 ## 4. Re-measure, then keep or revert
 
-Recheck authorization and reset the fixture before each repeat. Use the same
-conditions and budget as the baseline, and compare the
-delta against the variance, not only the mean.
+Recheck authorization and reset the fixture before each repeat. Alternate
+sides under comparable production settings, load, cache state and budget.
+Report run count, units, median and spread per side, completed work, errors
+and the measured limit. If one side is untuned, the work differs or the limit
+is unexplained, report the gap rather than picking a winner. A difference
+inside run-to-run variation is not a measurable gain.
+
+For measurement only, stop at the verdict. Apply this table only to your own
+experimental edits:
 
 | Result | Action |
 | --- | --- |
-| Beyond the noise, tests green | Keep; put the before and after numbers in the report or commit |
-| Within noise | Revert |
-| Worse | Revert |
-| Better but a test went red | Revert |
+| Improvement beyond noise meets the target, tests green | Keep |
+| Worse, below target, within noise, inconclusive or a failing test | Revert |
 
 A neutral change is a revert: kept, it is complexity that never paid for itself.
 An improvement that drops work the product needs — a validation, a required
