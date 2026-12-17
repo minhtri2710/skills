@@ -20,7 +20,7 @@ A skill with branches covers a few related tasks; [Branches](#branches) lists th
 
 | Skill | Use it to |
 | --- | --- |
-| [`design`](skills/design/SKILL.md) | Settle a design before building: an API contract, a module interface, a whole-project premise audit, or a disposable prototype. |
+| [`design`](skills/design/SKILL.md) | Settle or question a design: an API contract, a module interface, a whole-project premise audit, whether one mechanism is necessary, or a disposable prototype. |
 | [`planning`](skills/planning/SKILL.md) | Plan work before it starts: resolve open questions with the user, split a requirement into modules, chart a large effort, and record terms and decisions. |
 
 ### Implement and diagnose
@@ -69,6 +69,7 @@ Each branch has its own file; its skill's `SKILL.md` chooses among them.
 | `design` | [`api-contract-design`](skills/design/references/api-contract-design.md) | Define an HTTP or RPC contract, including validation, errors, pagination, and safe retries. |
 | `design` | [`deep-module-design`](skills/design/references/deep-module-design.md) | Design an in-process interface that hides complexity from its callers. |
 | `design` | [`architecture-premise-audit`](skills/design/references/architecture-premise-audit.md) | Check whether a whole project is built around the right kind of system. |
+| `design` | [`decision-premise-check`](skills/design/references/decision-premise-check.md) | Judge whether one named design mechanism is necessary, with the simplest alternative and a reversal condition. |
 | `design` | [`throwaway-prototype`](skills/design/references/throwaway-prototype.md) | Answer one design question with a disposable logic demo or alternative UI layouts. |
 | `planning` | [`design-grilling`](skills/planning/references/design-grilling.md) | Resolve open design questions with the user before writing a spec or code. |
 | `planning` | [`capability-map`](skills/planning/references/capability-map.md) | Split one requirement into independently testable modules and order their dependencies. |
