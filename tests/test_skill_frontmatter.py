@@ -73,6 +73,32 @@ class SkillFrontmatterTest(unittest.TestCase):
         ]
         self.assertCountEqual(listed, routed)
 
+    def test_routing_tables_count_their_rows_and_name_files_the_skill_has(self):
+        counts = {word: n for n, word in enumerate("two three four five six seven eight nine".split(), 2)}
+        checked = 0
+        for path in sorted((support.ROOT / "skills").glob("*/SKILL.md")):
+            text = path.read_text(encoding="utf-8")
+            table = text.partition("\n| Branch | Use it when | Read |\n")[2]
+            if not table:
+                continue
+            rows = table.partition("\n\n")[0].splitlines()[1:]
+            with self.subTest(skill=path.parent.name):
+                count = re.search(r"^(\w+) branches\b", text, re.M)
+                self.assertIsNotNone(count)
+                declared = count.group(1).lower()
+                self.assertEqual(int(declared) if declared.isdecimal() else counts[declared], len(rows))
+                for row in rows:
+                    branch, _, read = row.strip("|").split("|")
+                    names = re.findall(r"`([^`]+)`", read)
+                    self.assertTrue(names, row)
+                    self.assertEqual(names[0], f"references/{branch.strip(' `')}.md")
+                    for name in names:
+                        checked += 1
+                        target = path.parent / name
+                        self.assertTrue(target.resolve().is_relative_to(path.parent.resolve()), name)
+                        self.assertTrue(target.is_file(), f"{path.parent.name}: {name}")
+        self.assertGreater(checked, 30)
+
 
 if __name__ == "__main__":
     unittest.main()

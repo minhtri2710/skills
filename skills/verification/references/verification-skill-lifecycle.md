@@ -9,16 +9,36 @@ Use one project-owned verification skill for both creation and maintenance. Its 
 3. Map the discovered features with stable IDs. For each, record the user route, observed prerequisites, exact drive steps, and an independently observable result, including relevant persisted side effects. Mark scoped-out or unreachable features and their concrete prerequisites instead of implying coverage.
 4. Keep project-specific adapters in the verification skill's own directory. Add no generator, compatibility path, or alternate runner unless the target has an observed need that the existing contract cannot express.
 
-Creation is complete only when every feature found in the inspected user-facing sources is mapped or explicitly marked out of scope, and the skill's instructions have been exercised on one mapped feature with evidence retained after cleanup. This proves only the target and route actually exercised.
+Creation is complete only when every feature found in the inspected user-facing sources is mapped or explicitly marked out of scope, and the skill's instructions have verified one mapped feature ("Coverage states") with evidence retained after cleanup. This proves only the target and route actually exercised.
 
 ## Maintain
 
 1. Read every feature entry and trace it back to current source. Check for newly added routes or changed prerequisites; list the stable IDs and source paths in the run result.
 2. Use one coordinator to drive mapped features serially. Before a drive, run the verification skill's read-only doctor. After a failed or surprising action, run doctor again before any further drive; if it cannot establish health, stop that route and report the blocker.
 3. Classify each discrepancy as documentation drift, a harness gap, or a product gap. Edit only the verification skill's owned files for documentation or harness corrections. Report product gaps without changing product code. Re-drive a corrected route before claiming it verified.
-4. Report each feature ID as covered, verified-unreachable with the attempted route and concrete prerequisite, or not assessed. Do not count one entry point as proof of another.
+4. Report each feature ID and route with one state from "Coverage states". Do not count one entry point as proof of another.
 
-Maintenance is complete only when every mapped feature has one of those explicit outcomes, every verification-owner edit has been re-driven, and no product file was changed.
+Maintenance is complete only when every mapped feature has an explicit state, every verification-owner edit has been re-driven, and no product file was changed.
+
+## Coverage states
+
+A count of "features verified" hides what was actually observed. Give each feature ID
+and route exactly one state, the strongest its evidence supports:
+
+| State | Evidence it needs |
+| --- | --- |
+| inventoried | Found in source and mapped; no drive was attempted. |
+| skipped | Deliberately not driven this run, with the reason (out of scope, unchanged since a named earlier run). |
+| blocked | A drive was attempted and could not reach the route; name the missing prerequisite, permission, or service. |
+| attempted | The drive ran but its result could not be observed or was ambiguous. |
+| exercised | The route ran and its result was observed, but not checked independently (no separate read-only view, or no fresh input). |
+| verified | Exercised, and the side effect was confirmed through a separate read-only view with a fresh input or a before/after read. |
+| failed | Exercised, and the observed result contradicts the expected one. |
+
+Recovery is its own route: a retry, a restart mid-operation, a rerun after a
+failure. It gets its own state and is never implied by the happy path. Report the
+count in each state alongside the list. Only "verified" routes count as covered; a
+total that mixes states is not a coverage figure.
 
 ## Drive, evidence, and cleanup
 

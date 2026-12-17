@@ -78,7 +78,14 @@ Do not trust filenames, folder names, issue state, timestamps, or claims of
 Open the ledger with the worktree baseline: the uncommitted and untracked paths the
 repository holds before this pass classifies anything. Include ignored paths:
 use `git status --porcelain=v1 -z --untracked-files=all --ignored`, preserving
-path boundaries. Record paths, not sensitive contents. The baseline lives in this ledger and nowhere else: not a file, not a commit, and not a
+path boundaries. Record paths, not sensitive contents. Other worktrees, local
+branches, and stashes are also baseline: `python3 <this-skill>/scripts/worktree_inventory.py
+<repo> --base <main line>` lists each worktree with its uncommitted, untracked,
+ignored, and conflicted paths, each branch with its upstream state as last fetched and
+whether it is merged into the base, and each stash; an ignored directory is one entry,
+so enumerate it before acting on it. It is read-only and never fetches.
+Remote state newer than the last fetch, processes using a worktree, and ownership
+beyond what git records remain unknown and are reported as such. The baseline lives in this ledger and nowhere else: not a file, not a commit, and not a
 copy inside the repository.
 
 Then cover:

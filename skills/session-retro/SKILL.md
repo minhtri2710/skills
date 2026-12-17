@@ -1,6 +1,6 @@
 ---
 name: session-retro
-description: "Review the sessions the user points at for what in the surroundings derailed agent work, and propose one change per cause. Use only when the user explicitly invokes session-retro. Do not use to word or place an instruction, to build a check the project does not yet automate, or for delivery-workflow lessons."
+description: "Review the sessions the user points at, or a repository's history of repeated mistakes, for what in the surroundings derailed agent work, and propose one change per cause, structural enforcement before prose. Use only when the user explicitly invokes session-retro. Do not use to word or place an instruction, to build a check the project does not yet automate, or for delivery-workflow lessons."
 disable-model-invocation: true
 ---
 
@@ -15,8 +15,10 @@ proposed change, aimed at the cause itself.
 A divergence is a point where what the agent produced and what the work needed
 parted. Its cost is what the return took: turns, tool calls, rework.
 
-Scope is the sessions the user points at, else this one. The report is made
-whatever the invocation accepted, and before anything is written.
+Scope is the sessions the user points at, else this one. When the user names a
+repository instead ("what do we keep getting wrong here"), the scope is its
+history, as "Repository scope" below sets out. The report is made whatever the
+invocation accepted, and before anything is written.
 
 ## Procedure
 
@@ -97,6 +99,25 @@ whatever the invocation accepted, and before anything is written.
    waits on a question, nothing was written that the user's own words did not
    accept, and no secret is in the report or in anything written.
 
+## Repository scope
+
+When the user names a repository, its divergences come from the record. Read
+only what the user authorized and what is local: the git history (reverts,
+fixup and "fix the fix" commits, files changed again soon after a change, commit
+messages naming a mistake), and review or correction notes the repository itself
+keeps. Read issue trackers, pull-request threads, or session transcripts only
+when the user names them, and other repositories never. Bound the window (a date
+range or a commit count) and state it.
+
+A divergence here is a correction: a change that undid or repaired an earlier
+one. Record each with its commits as evidence and the time or churn it cost.
+Steps 2 to 4 then run unchanged, with one addition to step 2: a cause seen in
+corrections across different changes or authors is a standing cause by its
+repetition, and the report lists the corrections that show it. Step 3's order
+holds with more force here. A recurring mistake gets a type, a check, or a
+single owner before any written rule, and a written rule is proposed only for
+what code cannot decide.
+
 ## Neighbours
 
 - Where an instruction goes and how it is worded, from the proposal onward, and
@@ -110,5 +131,8 @@ whatever the invocation accepted, and before anything is written.
 - A session that ran under a delivery workflow with its own procedure for
   lessons: name that procedure's owner, hand each standing cause to it, tell
   the user so, and write nothing yourself.
+- Whether each claim of an instruction file still earns its place, and
+  measuring one by ablation: `instruction-audit`. A retro starts from what
+  went wrong in sessions; that audit starts from the instructions.
 - An accepted change a border above gives to a neighbour goes to it or its
   owner, and the user is told; it is not written here.

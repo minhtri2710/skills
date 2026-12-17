@@ -1,13 +1,18 @@
 ---
 name: context-boundary-routing
-description: "At a phase boundary, choose to continue, clear context, hand off, delegate to subagents, or compact. Use when a phase just ended (design settled, implementation landed, review returned), when context is filling, or before spawning agents. Do not use mid-phase."
+description: "At a phase boundary, choose to continue, clear context, hand off, delegate to subagents, or compact; pause unfinished work so it can be picked up later; or pick up paused work and catch the user up. Use when a phase just ended (design settled, implementation landed, review returned), when context is filling, before spawning agents, when the user stops for now (\"pause\", \"let's continue tomorrow\"), even mid-change, or when resuming (\"where were we\", \"pick this up\", \"catch me up\"). Do not use to re-route context mid-phase, or for a delivery workflow's own relaunch or handoff."
 ---
 
 # Context Boundary Routing
 
+Two jobs live here. A pause, or a pick-up of paused work, happens whenever the user
+asks, mid-phase included: go straight to [Pause and pick up](#pause-and-pick-up) and
+skip the tree. Everything else is the routing decision below, which belongs only at a
+phase boundary.
+
 A phase ends when the work reaches an "ok, that's done" point: grilling finished,
-the implementation landed, QA returned. The gap after it is the only place this
-decision belongs. Mid-phase there is nothing to decide; compacting there loses the
+the implementation landed, QA returned. The gap after it is the only place the routing
+decision belongs. Mid-phase there is nothing to route; compacting there loses the
 thread.
 
 Every move except continuing turns a primary source (the session as it happened)
@@ -66,6 +71,47 @@ call; an agent that invokes another agent; a sequential orchestrator that
 paraphrases each step to the next, paying a lossy summary per hop; and trees
 deeper than one level. Depth is at most one, and the merge happens here, where
 the primary source still is.
+
+## Pause and pick up
+
+A pause is a hand off to a later session of the same work. It needs no phase boundary:
+pause mid-change exactly where the work stands, finishing nothing first.
+
+Ask where the pause note goes, proposing the path the project names or
+`.pause/<topic>.md`. Write it only after the user agrees; an ignored path still needs
+that yes, since ignored files are easy to lose and never reviewed. Never overwrite an
+existing note or file: pick a new name, or ask. When the user declines a file, give the
+note in the reply instead. The note holds:
+
+- the goal and the agreed scope, in the user's words where they gave them;
+- decisions made and why, and what was ruled out;
+- the state of the tree: branch, HEAD, and `git status --short`. Uncommitted work stays
+  uncommitted: never commit, stash, or push to make a pause clean unless the user asks;
+- anything still running or produced along the way: background jobs, servers, watchers,
+  and scratch artifacts, each with how to check it and who stops it. Leave them as they
+  are unless the user says otherwise;
+- every decision still waiting on the user, and the exact next step;
+- the commands that verify where things stand, with their last results.
+
+Pointers beat copies: name the spec, plan, or diff instead of restating it. Quote no
+secret.
+
+To pick up, read the pause note first, then check it against the present: the branch
+and HEAD, `git status`, the files it names, and whether the jobs it lists still run.
+A note whose branch, HEAD, files, or jobs no longer match is stale. Say what changed
+since, and rebuild the state from the repository, not from the note. Recall only from
+this project's own records: the pause note, its history, and the files it points at.
+Read other projects' sessions or transcripts only when the user names them.
+
+Catching up is read-only. Before acting, tell the user in a few lines where things
+stand, what changed since the pause, which jobs are running or gone, and the decisions
+still waiting on them. Then stop for their answer. Do not resume the next step, replay
+recorded commands, restart or stop a job, or touch an artifact on your own. Continue
+only when the user says so. Remove the note only when they confirm its work is done or
+dropped.
+
+A delivery workflow's own relaunch, handoff, and recall rules take precedence inside
+that workflow; this section is for ordinary sessions.
 
 ## Brief the agent as a peer
 

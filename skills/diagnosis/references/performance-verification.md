@@ -29,7 +29,11 @@ and never infer a metric from reading code.
 ## 2. Identify the bottleneck
 
 Use a separate profile or counters to identify what limits throughput or
-latency, including a saturated load generator. Check plausibility: removing a
+latency, including a saturated load generator. Name the limiter for every number
+you report: why is it not twice as good? An answer guessed from reading code is not
+a limiter; one read from a profile or counters taken during the run is. List what
+else the number could be measuring (errors, cached or skipped work, code that never
+ran, an untuned side) and rule each out with evidence. Check plausibility: removing a
 10 ms step cannot by itself save 40 ms on a serial path. Measure the path a
 user waits on before projecting a microbenchmark gain onto it.
 
@@ -76,16 +80,45 @@ experimental edits:
 
 | Result | Action |
 | --- | --- |
-| Improvement beyond noise meets the target, tests green | Keep |
-| Worse, below target, within noise, inconclusive or a failing test | Revert |
+| Improvement exceeds noise and meets the per-change threshold, tests green | Keep |
+| Worse, below that threshold, within noise, inconclusive or a failing test | Revert |
 
 A neutral change is a revert: kept, it is complexity that never paid for itself.
 An improvement that drops work the product needs — a validation, a required
 freshness, a load-bearing `await` — is a regression.
 
 Log every attempt, kept and reverted, as idea, baseline to result, verdict, and
-reason, in the report or the repository's existing performance notes, so a dead
-idea is not retried.
+reason, in the report. When a dead idea could plausibly be retried later, also add
+one line to the repository's existing performance notes, never a second log beside
+them, so it is not retried blind.
+
+## Hillclimb: repeat the loop toward a target
+
+When the user wants sustained improvement of one metric rather than one fix, repeat
+steps 3 and 4 as a hillclimb, under these extra rules:
+
+- Before starting, agree on the metric, direction of improvement, cumulative
+  target, minimum worthwhile gain per attempt and attempt budget. Choose a
+  workload that reproduces the complaint; otherwise fix the reproduction first.
+- Freeze the harness: one command that prints the metric as a median of enough runs,
+  the count of work done, and the error count. Show it separates a case that should be
+  slow from one that should be fast, then do not change it, the workload, or the target
+  during the run. Record the baseline and a green run of the tests that must keep
+  passing.
+- Each attempt names one mechanism ("move the config parse off the startup path"),
+  not "try caching". Try the cheapest kind first: stop doing work nothing uses, then do
+  it once, less, later, concurrently, and only then cheaper.
+- Apply step 4 against the last accepted result, not the original baseline.
+  Keep a qualifying step even if the cumulative target is still out of reach.
+  Revert only that attempt's edits on rejection. Log the result either way.
+- Commit an accepted attempt only when the user asked for commits; otherwise keep each
+  as a separate, reviewable change in the working tree or report it.
+- On a run of rejections, re-read the profile and try another kind of change before
+  stopping. Stop on a confirmed target against the original baseline, exhausted
+  budget or no credible next hypothesis. Say which; never relax the target.
+
+Report the metric and target, baseline to final with the change in percent, attempts
+kept and reverted, each kept change in one line, and the next idea worth trying.
 
 ## 5. Guard
 

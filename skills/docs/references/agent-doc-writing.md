@@ -71,6 +71,8 @@ more available; keep one only as a hard guardrail, paired with the positive targ
   that the situation arose, the agent reached the text and the action changed;
   a missed pointer is not evidence against the rule. Include a nearby task
   where the instruction should do nothing. If the runs disagree, report the
-  uncertainty rather than pruning on a single win.
+  uncertainty rather than pruning on a single win. A claim-by-claim audit of a
+  file, or an ablation actually run, is `instruction-audit`, which the user
+  invokes by name.
 - Remove lines that went stale or never bore on the task; stale layers settle
   because adding feels safe and removing feels risky.

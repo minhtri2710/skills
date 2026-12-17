@@ -52,6 +52,15 @@ answer. Reconcile existing Markdown in place when it is in scope. Preserve
 useful accurate prose, but do not preserve an unsupported claim as if it were
 true: mark it `Not-Assessed` and surface it.
 
+Write for the document's actual reader. Name that reader first, from where the
+document lives and who opens it: a newcomer setting up, an operator at 3 a.m., or a
+maintainer changing internals. Define each term that reader would not know at
+first use, or link to where it is defined. Put the action that reader came for
+before any background, and drop detail that serves only a different reader.
+Accuracy decides what a sentence says; the reader decides what the document
+includes and in what order. When a document serves two readers with different
+needs, say so in the report instead of blending them.
+
 For any document containing setup, release, deploy, migration, or operational
 steps, read [references/doc-manager-runbook-validation.md](doc-manager-runbook-validation.md)
 and apply its check-only contract to the runbook section. Do not load that

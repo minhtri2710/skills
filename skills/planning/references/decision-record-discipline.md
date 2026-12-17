@@ -55,6 +55,23 @@ carry weight. When a decision changes, rewrite it to say what is true now; there
 is no status field or supersession chain, because a reader wants the current
 answer, not the history of answers.
 
+## Experiments: one line each, where the project already logs them
+
+An experiment that was tried and judged (a performance attempt, a probe, a compared
+alternative, a reverted approach) is worth one line when someone could plausibly try
+it again. Write it in the one place the project already keeps such results: its
+performance notes, the decision record it informed, or the ticket. Never start a
+second log beside an existing one. When none exists, ask where it should live before
+creating one.
+
+Each line: the date, the idea in one phrase, the command or artifact that measured it,
+baseline to result with the run count, the verdict (kept, reverted, inconclusive), and
+the reason. A line whose evidence cannot be rerun or opened is a claim, not a result;
+mark it so. A temporary result that will not outlive the change, such as one attempt
+in a hillclimb already summarised in its report, needs no line. When an experiment
+settles a decision that passes the three-part gate above, the decision record cites
+the line instead of restating it.
+
 ## Rejections: .out-of-scope/<concept>.md
 
 One file per rejected concept, not per request, named so the directory can be

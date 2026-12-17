@@ -15,8 +15,19 @@ and keep the edit small.
 2. Use [the framework](prompt-leverage-framework.md) to fill gaps. Add context or tool
    requirements only where they affect correctness. For a non-trivial task, name
    the observable check that decides when the work is done.
-3. Return the requested form: the prompt alone, the prompt with a short rationale,
-   a reusable fill-in template, or a hook specification.
+3. Sharpen it the way an expert in the domain would phrase it. Replace vague words
+   with the precise term, the measurable target, or the failure mode an expert would
+   check first. For example, "make the CSV import faster" becomes "cut the wall-clock
+   time to import the largest sample file, with the same rows imported". Sharpening
+   narrows the task the user asked for; it never adds a deliverable, file, feature,
+   or goal they did not ask for. Each added line must pass this test: does it make
+   the stated task more exact, or does it make the task bigger? If bigger, drop it
+   or offer it separately as a question. Track the terms you sharpened, so the user
+   can reject a reading they did not mean.
+4. Return the requested form: the prompt alone, the prompt with a short rationale,
+   a reusable fill-in template, or a hook specification. When the user asked for the
+   prompt alone, return only the prompt: no list of sharpened terms, no rationale, no
+   offers. Those go in the rationale form, or after the user asks.
 
 For a local first pass, [augment_prompt.py](../scripts/augment_prompt.py) wraps the
 original prompt, including its internal whitespace and code fences, in an
