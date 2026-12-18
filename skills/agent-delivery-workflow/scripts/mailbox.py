@@ -77,7 +77,8 @@ def _entries(text: str) -> list[Entry]:
     for index, (start, header) in enumerate(headers):
         end = headers[index + 1][0] if index + 1 < len(headers) else len(lines)
         body_lines = lines[start + 1:end]
-        if body_lines and body_lines[-1] == "---":
+        # append_entry writes "---" before each header, so only a following header owns one.
+        if index + 1 < len(headers) and body_lines and body_lines[-1] == "---":
             body_lines = body_lines[:-1]
         entries.append(Entry(header, "\n".join(body_lines)))
     return entries

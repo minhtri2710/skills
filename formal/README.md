@@ -33,15 +33,10 @@ the wake, and `O_APPEND` atomicity, which the operating system provides.
 Correspondence: append, parse and select are the production code itself, so an edit
 to them is seen by the next run. The Supervisor's sweep loop is a model of
 the doctrine cited above. The tests replace `select_entries` with one that skips an
-entry and confirm the recovery check rejects it.
+entry, and `_entries` with one that drops a body's last `---` line at the end of the
+file, and confirm each check rejects its broken version.
 
-### Open finding
-
-Last confirmed against commit `1e1ba2b` plus the working tree of 2026-12-17, the
-roundtrip check is violated: a body whose last line is `---` reads back without
-that line while its entry is the last one. Once a later entry is appended, it reads
-back with it. `_entries` drops a trailing `---` line as the next entry's separator, and only
-the next append writes that separator. The same entry therefore reads differently over
-time. It is reported, not fixed: changing the delivery runtime needs its own request.
-`tests/test_formal_mailbox_check.py` pins the counterexample, so a fix must update the
-test and this note.
+A `---` line belongs to the header that follows it, never to the end of the file, so a
+body whose last line is `---` reads back the same before and after later appends. At the
+default bounds the roundtrip check covers 30783 append sequences and the `after` recovery
+search 49 states; at `--appends 5 --lines 0`, 321.

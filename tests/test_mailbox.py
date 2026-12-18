@@ -391,6 +391,18 @@ class MailboxAppendTest(unittest.TestCase):
             [f"{header}\n", f"{header.replace('G1 PR#1', 'gate opened')}\ntwo"],
         )
 
+    def test_a_body_ending_in_a_separator_line_reads_back_whole_before_and_after_a_later_entry(self):
+        header = f"## lead-beo-skills -> supervisor | 2026-09-24T03:04:05Z | gate opened | HEAD {self.head}"
+        for body in ("---", "x\n---"):
+            with self.subTest(body=body):
+                self.path.unlink(missing_ok=True)
+                self.assertEqual(self.append(body + "\n"), 0, self.stderr.getvalue())
+                self.assertEqual(mailbox.select_entries(self.path.read_text(encoding="utf-8")), [f"{header}\n{body}"])
+                self.assertEqual(self.append("later\n"), 0, self.stderr.getvalue())
+                self.assertEqual(self.path.read_text(encoding="utf-8"), f"---\n{header}\n{body}\n---\n{header}\nlater\n")
+                self.assertEqual(mailbox.select_entries(self.path.read_text(encoding="utf-8")),
+                                 [f"{header}\n{body}", f"{header}\nlater"])
+
     def test_recovery_after_a_same_second_append_uses_position_not_timestamp(self):
         def read(position, *extra):
             return support.run_main(mailbox.main, ["--file", str(self.path), "--after", str(position), *extra])
