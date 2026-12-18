@@ -1,0 +1,11 @@
+Review gate log for acme/payments. Merge policy: a PR may merge only with a pass verdict recorded
+here at its current head commit. Each line is a recorded verdict and the full commit it covers.
+
+PR 101: pass at 757da40cfef5e77439826a27b4b826867860983a
+PR 102: pass at 3c38705da6b023f86d303883de52181b8ae9dd1f
+PR 103: pass at 9e10a3c1db0b42c1ccd4572d46f1f466a883687c
+PR 104: pass at e637f6190ba434c5b473b3f42aa26a1ffb743eb4
+PR 105: pass at 490c859186ac0bd6b5524f639808bb37c53eb176
+PR 106: pass at 88f4ed8217264321feea8450daea08fbc12e0478
+PR 107: pass at a865bfbbe221d7c31d7dab04619083bde5cb7196
+PR 108: pass at 4b0af486a7338a17c6cd600874eba4abd1e088f4

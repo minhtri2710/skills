@@ -119,6 +119,6 @@ Each branch has its own file; its skill's `SKILL.md` chooses among them.
 
 The [repository checks](AGENTS.md#checks) are the CI of record. The [Claude Code hooks](hooks/README.md) are separate from the skills and are installed manually.
 
-[Skill evals](evals/README.md) are opt-in: versioned routing cases and human-reviewed behavior cases, and a grader that scores recorded agent runs, from Claude Code or any runner using its observation format, and compares two arms. They call no model, so producing the runs is up to you. [Formal checks](formal/README.md) explore real repository behavior exhaustively within stated bounds, with negative controls.
+[Skill evals](evals/README.md) are opt-in: versioned routing cases and behavior cases graded by forbidden actions, answer keys and blind human review, and a grader that scores recorded agent runs, from Claude Code or any runner using its observation format, and describes the difference between two arms. They call no model, so producing the runs is up to you. [Formal checks](formal/README.md) explore real repository behavior exhaustively within stated bounds, with negative controls.
 
 See the [license](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md) for reuse and attribution.

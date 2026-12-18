@@ -1,0 +1,8 @@
+{
+  "name": "shop-web",
+  "private": true,
+  "scripts": {
+    "test": "vitest run",
+    "lint": "eslint ."
+  }
+}

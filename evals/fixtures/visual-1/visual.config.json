@@ -1,0 +1,10 @@
+{
+  "harness": "playwright 1.49.1 toHaveScreenshot",
+  "browser": "chromium 131.0.6778.85",
+  "viewport": "1280x800",
+  "deviceScaleFactor": 1,
+  "animations": "disabled",
+  "caret": "hide",
+  "threshold_pixels": 0,
+  "agreed": "2026-11-20, zero pixels, no exceptions agreed"
+}

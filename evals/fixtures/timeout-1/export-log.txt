@@ -1,0 +1,169 @@
+2026-12-14T02:00:21Z export-2 task=1 tenant=hooli rows=8800 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=121 total_s=0.29
+2026-12-14T02:00:46Z export-3 task=2 tenant=wayne rows=610000 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:00:46Z export-3 task=2 tenant=wayne rows=610000 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:00:46Z export-3 task=2 tenant=wayne rows=610000 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:00:46Z export-3 task=2 tenant=wayne rows=610000 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:01:13Z export-4 task=3 tenant=acme rows=140000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=293 total_s=2.99
+2026-12-14T02:01:36Z export-1 task=4 tenant=hooli rows=25000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=183 total_s=0.66
+2026-12-14T02:01:48Z export-2 task=5 tenant=initech rows=610000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=186 total_s=11.92
+2026-12-14T02:02:19Z export-3 task=6 tenant=wayne rows=140000 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:02:19Z export-3 task=6 tenant=wayne rows=140000 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:02:19Z export-3 task=6 tenant=wayne rows=140000 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:02:19Z export-3 task=6 tenant=wayne rows=140000 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:02:37Z export-4 task=7 tenant=hooli rows=1200 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=133 total_s=0.16
+2026-12-14T02:02:45Z export-1 task=8 tenant=stark rows=140000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=223 total_s=2.92
+2026-12-14T02:03:11Z export-2 task=9 tenant=stark rows=610000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=253 total_s=11.98
+2026-12-14T02:03:44Z export-3 task=10 tenant=globex rows=25000 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:03:44Z export-3 task=10 tenant=globex rows=25000 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:03:44Z export-3 task=10 tenant=globex rows=25000 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:03:44Z export-3 task=10 tenant=globex rows=25000 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:04:20Z export-4 task=11 tenant=globex rows=610000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=111 total_s=11.84
+2026-12-14T02:04:44Z export-1 task=12 tenant=wayne rows=25000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=213 total_s=0.69
+2026-12-14T02:05:00Z export-2 task=13 tenant=umbrella rows=610000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=256 total_s=11.99
+2026-12-14T02:05:15Z export-3 task=14 tenant=tyrell rows=610000 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:05:15Z export-3 task=14 tenant=tyrell rows=610000 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:05:15Z export-3 task=14 tenant=tyrell rows=610000 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:05:15Z export-3 task=14 tenant=tyrell rows=610000 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:05:47Z export-4 task=15 tenant=hooli rows=610000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=91 total_s=11.82
+2026-12-14T02:06:12Z export-1 task=16 tenant=initech rows=25000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=297 total_s=0.78
+2026-12-14T02:06:26Z export-2 task=17 tenant=acme rows=25000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=275 total_s=0.76
+2026-12-14T02:07:03Z export-3 task=18 tenant=tyrell rows=1200 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:07:03Z export-3 task=18 tenant=tyrell rows=1200 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:07:03Z export-3 task=18 tenant=tyrell rows=1200 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:07:03Z export-3 task=18 tenant=tyrell rows=1200 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:07:18Z export-4 task=19 tenant=tyrell rows=8800 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=229 total_s=0.4
+2026-12-14T02:07:33Z export-1 task=20 tenant=wayne rows=8800 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=101 total_s=0.27
+2026-12-14T02:08:11Z export-2 task=21 tenant=hooli rows=1200 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=174 total_s=0.2
+2026-12-14T02:08:27Z export-3 task=22 tenant=acme rows=140000 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:08:27Z export-3 task=22 tenant=acme rows=140000 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:08:27Z export-3 task=22 tenant=acme rows=140000 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:08:27Z export-3 task=22 tenant=acme rows=140000 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:08:35Z export-4 task=23 tenant=globex rows=140000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=211 total_s=2.9
+2026-12-14T02:09:07Z export-1 task=24 tenant=umbrella rows=610000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=106 total_s=11.84
+2026-12-14T02:09:22Z export-2 task=25 tenant=tyrell rows=8800 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=250 total_s=0.42
+2026-12-14T02:09:54Z export-3 task=26 tenant=initech rows=8800 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=229 total_s=0.4
+2026-12-14T02:10:17Z export-4 task=27 tenant=stark rows=8800 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=258 total_s=0.43
+2026-12-14T02:10:50Z export-1 task=28 tenant=acme rows=8800 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=209 total_s=0.38
+2026-12-14T02:11:00Z export-2 task=29 tenant=initech rows=1200 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=301 total_s=0.32
+2026-12-14T02:11:18Z export-3 task=30 tenant=tyrell rows=1200 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:11:18Z export-3 task=30 tenant=tyrell rows=1200 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:11:18Z export-3 task=30 tenant=tyrell rows=1200 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:11:18Z export-3 task=30 tenant=tyrell rows=1200 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:11:44Z export-4 task=31 tenant=wayne rows=25000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=181 total_s=0.66
+2026-12-14T02:11:56Z export-1 task=32 tenant=wayne rows=610000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=278 total_s=12.01
+2026-12-14T02:12:25Z export-2 task=33 tenant=globex rows=8800 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=310 total_s=0.48
+2026-12-14T02:12:54Z export-3 task=34 tenant=umbrella rows=140000 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:12:54Z export-3 task=34 tenant=umbrella rows=140000 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:12:54Z export-3 task=34 tenant=umbrella rows=140000 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:12:54Z export-3 task=34 tenant=umbrella rows=140000 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:13:28Z export-4 task=35 tenant=initech rows=25000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=116 total_s=0.6
+2026-12-14T02:13:37Z export-1 task=36 tenant=hooli rows=140000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=261 total_s=2.95
+2026-12-14T02:14:00Z export-2 task=37 tenant=initech rows=1200 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=301 total_s=0.32
+2026-12-14T02:14:20Z export-3 task=38 tenant=globex rows=610000 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:14:20Z export-3 task=38 tenant=globex rows=610000 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:14:20Z export-3 task=38 tenant=globex rows=610000 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:14:20Z export-3 task=38 tenant=globex rows=610000 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:14:41Z export-4 task=39 tenant=umbrella rows=140000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=152 total_s=2.84
+2026-12-14T02:15:06Z export-1 task=40 tenant=umbrella rows=25000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=118 total_s=0.6
+2026-12-14T02:15:46Z export-2 task=41 tenant=globex rows=25000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=156 total_s=0.64
+2026-12-14T02:15:58Z export-3 task=42 tenant=hooli rows=610000 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:15:58Z export-3 task=42 tenant=hooli rows=610000 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:15:58Z export-3 task=42 tenant=hooli rows=610000 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:15:58Z export-3 task=42 tenant=hooli rows=610000 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:16:16Z export-4 task=43 tenant=globex rows=1200 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=282 total_s=0.31
+2026-12-14T02:16:51Z export-1 task=44 tenant=wayne rows=610000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=215 total_s=11.95
+2026-12-14T02:17:31Z export-2 task=45 tenant=initech rows=610000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=226 total_s=11.96
+2026-12-14T02:18:00Z export-3 task=46 tenant=stark rows=25000 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:18:00Z export-3 task=46 tenant=stark rows=25000 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:18:00Z export-3 task=46 tenant=stark rows=25000 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:18:00Z export-3 task=46 tenant=stark rows=25000 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:18:37Z export-4 task=47 tenant=globex rows=1200 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=156 total_s=0.18
+2026-12-14T02:19:03Z export-1 task=48 tenant=umbrella rows=25000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=112 total_s=0.59
+2026-12-14T02:19:42Z export-2 task=49 tenant=umbrella rows=140000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=281 total_s=2.97
+2026-12-14T02:20:06Z export-3 task=50 tenant=wayne rows=8800 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:20:06Z export-3 task=50 tenant=wayne rows=8800 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:20:06Z export-3 task=50 tenant=wayne rows=8800 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:20:06Z export-3 task=50 tenant=wayne rows=8800 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:20:30Z export-4 task=51 tenant=stark rows=25000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=106 total_s=0.59
+2026-12-14T02:21:01Z export-1 task=52 tenant=globex rows=25000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=271 total_s=0.75
+2026-12-14T02:21:14Z export-2 task=53 tenant=umbrella rows=8800 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=247 total_s=0.42
+2026-12-14T02:21:31Z export-3 task=54 tenant=tyrell rows=610000 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:21:31Z export-3 task=54 tenant=tyrell rows=610000 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:21:31Z export-3 task=54 tenant=tyrell rows=610000 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:21:31Z export-3 task=54 tenant=tyrell rows=610000 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:22:01Z export-4 task=55 tenant=initech rows=25000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=150 total_s=0.63
+2026-12-14T02:22:21Z export-1 task=56 tenant=acme rows=140000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=251 total_s=2.94
+2026-12-14T02:22:49Z export-2 task=57 tenant=tyrell rows=610000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=152 total_s=11.88
+2026-12-14T02:23:24Z export-3 task=58 tenant=stark rows=140000 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:23:24Z export-3 task=58 tenant=stark rows=140000 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:23:24Z export-3 task=58 tenant=stark rows=140000 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:23:24Z export-3 task=58 tenant=stark rows=140000 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:23:37Z export-4 task=59 tenant=globex rows=1200 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=155 total_s=0.18
+2026-12-14T02:24:16Z export-1 task=60 tenant=tyrell rows=610000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=227 total_s=11.96
+2026-12-14T02:24:46Z export-2 task=61 tenant=initech rows=8800 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=185 total_s=0.35
+2026-12-14T02:25:11Z export-3 task=62 tenant=wayne rows=1200 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:25:11Z export-3 task=62 tenant=wayne rows=1200 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:25:11Z export-3 task=62 tenant=wayne rows=1200 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:25:11Z export-3 task=62 tenant=wayne rows=1200 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:25:38Z export-4 task=63 tenant=wayne rows=140000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=229 total_s=2.92
+2026-12-14T02:25:52Z export-1 task=64 tenant=globex rows=1200 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=206 total_s=0.23
+2026-12-14T02:26:23Z export-2 task=65 tenant=initech rows=8800 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=259 total_s=0.43
+2026-12-14T02:26:43Z export-3 task=66 tenant=hooli rows=8800 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:26:43Z export-3 task=66 tenant=hooli rows=8800 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:26:43Z export-3 task=66 tenant=hooli rows=8800 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:26:43Z export-3 task=66 tenant=hooli rows=8800 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:27:14Z export-4 task=67 tenant=globex rows=25000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=117 total_s=0.6
+2026-12-14T02:27:51Z export-1 task=68 tenant=acme rows=25000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=274 total_s=0.75
+2026-12-14T02:28:13Z export-2 task=69 tenant=tyrell rows=140000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=164 total_s=2.86
+2026-12-14T02:28:44Z export-3 task=70 tenant=initech rows=610000 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:28:44Z export-3 task=70 tenant=initech rows=610000 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:28:44Z export-3 task=70 tenant=initech rows=610000 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:28:44Z export-3 task=70 tenant=initech rows=610000 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:29:20Z export-4 task=71 tenant=globex rows=25000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=179 total_s=0.66
+2026-12-14T02:29:57Z export-1 task=72 tenant=stark rows=140000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=225 total_s=2.92
+2026-12-14T02:30:12Z export-2 task=73 tenant=initech rows=8800 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=113 total_s=0.28
+2026-12-14T02:30:49Z export-3 task=74 tenant=tyrell rows=140000 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:30:49Z export-3 task=74 tenant=tyrell rows=140000 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:30:49Z export-3 task=74 tenant=tyrell rows=140000 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:30:49Z export-3 task=74 tenant=tyrell rows=140000 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:31:03Z export-4 task=75 tenant=tyrell rows=610000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=193 total_s=11.92
+2026-12-14T02:31:37Z export-1 task=76 tenant=hooli rows=25000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=224 total_s=0.7
+2026-12-14T02:31:57Z export-2 task=77 tenant=tyrell rows=25000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=170 total_s=0.65
+2026-12-14T02:32:18Z export-3 task=78 tenant=stark rows=1200 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:32:18Z export-3 task=78 tenant=stark rows=1200 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:32:18Z export-3 task=78 tenant=stark rows=1200 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:32:18Z export-3 task=78 tenant=stark rows=1200 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:32:48Z export-4 task=79 tenant=umbrella rows=140000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=280 total_s=2.97
+2026-12-14T02:33:18Z export-1 task=80 tenant=acme rows=610000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=295 total_s=12.03
+2026-12-14T02:33:35Z export-2 task=81 tenant=tyrell rows=610000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=112 total_s=11.84
+2026-12-14T02:34:00Z export-3 task=82 tenant=globex rows=610000 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:34:00Z export-3 task=82 tenant=globex rows=610000 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:34:00Z export-3 task=82 tenant=globex rows=610000 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:34:00Z export-3 task=82 tenant=globex rows=610000 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:34:08Z export-4 task=83 tenant=hooli rows=610000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=320 total_s=12.05
+2026-12-14T02:34:31Z export-1 task=84 tenant=initech rows=140000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=137 total_s=2.83
+2026-12-14T02:34:55Z export-2 task=85 tenant=initech rows=610000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=138 total_s=11.87
+2026-12-14T02:35:23Z export-3 task=86 tenant=hooli rows=1200 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=207 total_s=0.23
+2026-12-14T02:35:32Z export-4 task=87 tenant=stark rows=25000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=100 total_s=0.58
+2026-12-14T02:35:59Z export-1 task=88 tenant=globex rows=140000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=278 total_s=2.97
+2026-12-14T02:36:39Z export-2 task=89 tenant=umbrella rows=140000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=266 total_s=2.96
+2026-12-14T02:37:08Z export-3 task=90 tenant=initech rows=140000 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:37:08Z export-3 task=90 tenant=initech rows=140000 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:37:08Z export-3 task=90 tenant=initech rows=140000 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:37:08Z export-3 task=90 tenant=initech rows=140000 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:37:23Z export-4 task=91 tenant=acme rows=1200 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=150 total_s=0.17
+2026-12-14T02:37:43Z export-1 task=92 tenant=initech rows=25000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=175 total_s=0.66
+2026-12-14T02:38:04Z export-2 task=93 tenant=tyrell rows=610000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=143 total_s=11.87
+2026-12-14T02:38:34Z export-3 task=94 tenant=tyrell rows=25000 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:38:34Z export-3 task=94 tenant=tyrell rows=25000 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:38:34Z export-3 task=94 tenant=tyrell rows=25000 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:38:34Z export-3 task=94 tenant=tyrell rows=25000 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:38:49Z export-4 task=95 tenant=wayne rows=25000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=239 total_s=0.72
+2026-12-14T02:38:58Z export-1 task=96 tenant=tyrell rows=1200 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=277 total_s=0.3
+2026-12-14T02:39:13Z export-2 task=97 tenant=initech rows=610000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=144 total_s=11.87
+2026-12-14T02:39:24Z export-3 task=98 tenant=umbrella rows=8800 attempt=1 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:39:24Z export-3 task=98 tenant=umbrella rows=8800 attempt=2 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:39:24Z export-3 task=98 tenant=umbrella rows=8800 attempt=3 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:39:24Z export-3 task=98 tenant=umbrella rows=8800 attempt=4 phase=connect storage=storage.internal:443 error=ExportTimeout after=15.0s
+2026-12-14T02:39:54Z export-4 task=99 tenant=acme rows=140000 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=174 total_s=2.87
+2026-12-14T02:40:31Z export-1 task=100 tenant=hooli rows=8800 attempt=1 phase=upload storage=storage.internal:443 status=ok storage_ms=182 total_s=0.35

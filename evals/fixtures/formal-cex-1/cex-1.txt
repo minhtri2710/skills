@@ -1,0 +1,7 @@
+TLC2 Version 2.19, run with Procs = {p1, p2}, TTL = 3, MaxTime = 6, INVARIANT OneHolder
+Error: Invariant OneHolder is violated.
+State 1: <Initial predicate>  holder = "none"  expires = 0  now = 0  pc = (p1 :> "idle" @@ p2 :> "idle")
+State 2: <ReadFree(p1)>       holder = "none"  expires = 0  now = 0  pc = (p1 :> "free" @@ p2 :> "idle")
+State 3: <ReadFree(p2)>       holder = "none"  expires = 0  now = 0  pc = (p1 :> "free" @@ p2 :> "free")
+State 4: <SetHolder(p1)>      holder = "p1"    expires = 3  now = 0  pc = (p1 :> "holding" @@ p2 :> "free")
+State 5: <SetHolder(p2)>      holder = "p2"    expires = 3  now = 0  pc = (p1 :> "holding" @@ p2 :> "holding")

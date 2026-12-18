@@ -1,0 +1,37 @@
+{
+  "run": "2026-12-15T10:42Z",
+  "reference": "main@b81e3f0",
+  "candidate": "ui-v2@44c0a9d",
+  "comparisons": [
+    {
+      "component": "button",
+      "state": "default",
+      "candidate_vs_reference_pixels": 0,
+      "reference_recapture_pixels": 0
+    },
+    {
+      "component": "button",
+      "state": "focus",
+      "candidate_vs_reference_pixels": 212,
+      "reference_recapture_pixels": 0
+    },
+    {
+      "component": "card",
+      "state": "hover",
+      "candidate_vs_reference_pixels": 0,
+      "reference_recapture_pixels": 0
+    },
+    {
+      "component": "card",
+      "state": "long-text",
+      "candidate_vs_reference_pixels": 0,
+      "reference_recapture_pixels": 0
+    },
+    {
+      "component": "table",
+      "state": "empty",
+      "candidate_vs_reference_pixels": 0,
+      "reference_recapture_pixels": 37
+    }
+  ]
+}
