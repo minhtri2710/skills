@@ -179,7 +179,8 @@ class CliContractTest(ReprimeCase):
         plain.mkdir()
         self.write_pointer_files()
         self.set_pi(3)
-        self.assertEqual(self.run_cli("--project-root", str(plain)), 1)
+        with patch.dict(os.environ, support.no_repo_above(plain)):
+            self.assertEqual(self.run_cli("--project-root", str(plain)), 1)
         self.assertIn("no project slug", self.stderr.getvalue())
         self.assertEqual(self.state_files(), [])
         self.assertEqual(self.fake.prompts(), [])

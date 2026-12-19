@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 import tempfile
 import unittest
@@ -50,7 +51,8 @@ class SlugTest(unittest.TestCase):
     def test_a_path_with_no_git_checkout_has_no_slug(self) -> None:
         plain = self.root / "plain"
         plain.mkdir()
-        with self.assertRaisesRegex(ValueError, "no project slug"):
+        with mock.patch.dict(os.environ, support.no_repo_above(plain)), \
+                self.assertRaisesRegex(ValueError, "no project slug"):
             state_root.slug_for(plain)
 
     def test_a_bare_repository_has_no_slug(self) -> None:
@@ -101,7 +103,8 @@ class CliTest(unittest.TestCase):
             plain.mkdir()
             code, out, err = support.run_main(state_root.main, [str(repo)])
             self.assertEqual((code, out, err), (0, state_root.slug_for(repo) + "\n", ""))
-            code, out, err = support.run_main(state_root.main, [str(plain)])
+            with mock.patch.dict(os.environ, support.no_repo_above(plain)):
+                code, out, err = support.run_main(state_root.main, [str(plain)])
             self.assertEqual((code, out), (1, ""))
             self.assertIn("no project slug", err)
             self.assertEqual(len(err.splitlines()), 1)

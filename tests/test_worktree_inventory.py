@@ -14,11 +14,11 @@ import support
 SCRIPT = support.ROOT / "skills" / "repo-refresh" / "scripts" / "worktree_inventory.py"
 
 
-def run(*args: str) -> subprocess.CompletedProcess:
+def run(*args: str, env: "dict[str, str] | None" = None) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, encoding="utf-8",
                           stdin=subprocess.DEVNULL, timeout=60,
                           env={"PATH": "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin", **support.GIT_IDENTITY,
-                               **support.GIT_ISOLATION})
+                               **support.GIT_ISOLATION, **(env or {})})
 
 
 def state(repo: Path) -> str:
@@ -94,7 +94,7 @@ class WorktreeInventoryTest(unittest.TestCase):
         self.assertNotIn("merged into base", without_base.stdout)
 
     def test_refuses_a_non_repository_and_an_unknown_base(self) -> None:
-        self.assertEqual(run(str(self.base)).returncode, 2)
+        self.assertEqual(run(str(self.base), env=support.no_repo_above(self.base)).returncode, 2)
         bad = run(str(self.repo), "--base", "no-such-branch")
         self.assertEqual(bad.returncode, 2)
         self.assertIn("no-such-branch", bad.stderr)

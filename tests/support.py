@@ -15,6 +15,8 @@ also holds:
     guarded(*allowed)      the context-manager form of never_run, for a block inside a test
     temp_git_repo(path)    a git repository with a fixed identity, shut out from the user's git config
     git(repo, *args)       run git in a repository under the same isolation
+    no_repo_above(path)    the environment that keeps git from finding a repository above path, so a scratch
+                           directory under a TMPDIR inside another checkout is still outside every repository
     run_main(main, argv)   run a CLI main(argv) and return (exit code, stdout, stderr)
     run_in_locale(locale, code, *args)
                            run Python code in a child under LC_ALL=locale with UTF-8 mode off, so a locale the
@@ -140,6 +142,10 @@ def git(repo: Path, *args: str) -> str:
         stdin=subprocess.DEVNULL,
         env={**os.environ, **GIT_IDENTITY, **GIT_ISOLATION},
     ).stdout.strip()
+
+
+def no_repo_above(path: Path) -> dict[str, str]:
+    return {"GIT_CEILING_DIRECTORIES": str(path.resolve().parent)}
 
 
 def temp_git_repo(path: Path, *, bare: bool = False) -> Path:
