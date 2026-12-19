@@ -1,0 +1,5 @@
+import os
+
+DATABASE_URL = os.environ["DATABASE_URL"]
+APP_SECRET_KEY = os.environ["APP_SECRET_KEY"]
+CARRIER_API_TOKEN = os.environ["CARRIER_API_TOKEN"]

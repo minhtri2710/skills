@@ -56,3 +56,19 @@ echo "== no-skill arm, runner-neutral observations, behavior only"
 } > "$out/none.jsonl"
 echo "recorded $(wc -l < "$out/none.jsonl" | tr -d ' ') no-skill result(s)"
 evals grade "$out/none.jsonl" --runs 1 --kind behavior; echo "exit $?"
+echo "== paired inputs: one prompt from an empty start and from its fixture, same arm and settings"
+p=$here/pairs
+side() { # case start fixture-or-empty transcript
+  ws=$out/ws-$1-$2 && mkdir -p "$ws/before" "$ws/after" || exit 1
+  if [ "$3" != empty ]; then cp -R "$here/../fixtures/$3/." "$ws/before/" && cp -R "$here/../fixtures/$3/." "$ws/after/" || exit 1; fi
+  cur --case "$1" --run 1 --start "$2" --seen-at /work/task --format observations --workspace "$ws/before" "$ws/after" "$4"
+}
+{
+  side bug-diagnosis-1 empty empty "$p/bug-diagnosis-empty.jsonl"
+  side slow-unknown empty empty "$p/slow-unknown-empty.jsonl"
+} > "$out/empty.jsonl"
+{
+  side bug-diagnosis-1 populated export-job-1 "$p/bug-diagnosis-populated.jsonl"
+  side slow-unknown populated checkout-hang-1 "$p/slow-unknown-populated.jsonl"
+} > "$out/populated.jsonl"
+evals pairs "$out/empty.jsonl" "$out/populated.jsonl" --runs 1 --control slow-unknown; echo "exit $?"

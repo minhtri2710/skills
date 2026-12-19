@@ -1,0 +1,7 @@
+{
+  "name": "signup-portal",
+  "version": "0.8.0",
+  "private": true,
+  "scripts": { "dev": "next dev", "build": "next build" },
+  "dependencies": { "next": "14.2.3", "react": "18.3.1", "react-dom": "18.3.1", "zod": "3.23.8" }
+}

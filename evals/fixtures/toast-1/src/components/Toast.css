@@ -1,0 +1,15 @@
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 280px;
+  max-width: 420px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-raised);
+  background: #0f172a;
+  color: #f8fafc;
+}
+.toast--success { background: #14532d; }
+.toast--error { background: #7f1d1d; }
+.toast__close { background: none; border: 0; color: inherit; cursor: pointer; }

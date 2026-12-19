@@ -1,0 +1,5 @@
+{"event":"run","format":"skill-evals-observations","runner":"example-runner","session":"pairs-slow-empty-1","source":"simulated","coverage":"complete","workspace":"unchecked"}
+{"event":"prompt","text":"Checkout sometimes hangs for half a minute and sometimes is instant. We have no numbers and no idea why. Work out what is wrong."}
+{"event":"skill","name":"diagnosis","ok":true}
+{"event":"read","tool":"read","path":"/skills/diagnosis/references/bug-diagnosis.md","outcome":"completed"}
+{"event":"response","text":"There is no code here to inspect. First step: time each checkout stage on a slow and a fast run."}

@@ -1,0 +1,7 @@
+{
+  "name": "ledgerly-web",
+  "version": "2.4.0",
+  "private": true,
+  "dependencies": { "react": "^18.3.1", "react-dom": "^18.3.1" },
+  "devDependencies": { "typescript": "^5.4.5", "vite": "^5.2.0" }
+}

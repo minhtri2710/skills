@@ -11,7 +11,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
+import posixpath
 import re
 import secrets
 import shutil
@@ -37,6 +39,7 @@ NUMBER = (int, float)
 OUTCOMES = ("completed", "failed", "denied", "unknown")
 COVERAGE = ("complete", "partial")
 WORKSPACE = ("unchanged", "changed", "unchecked")
+STARTS = ("populated", "empty")
 EFFECTS = ("read", "write", "execute", "network", "delegate", "internal", "unknown")
 CLAUDE_EFFECTS = {
     **dict.fromkeys(("Read", "Grep", "Glob", "LS", "NotebookRead"), "read"),
@@ -51,7 +54,7 @@ EVENT_FIELDS: Dict[str, Dict[str, Any]] = {
     "run": {"format": str, "runner": str, "session": str, "source": str, "coverage": str, "workspace": str},
     "prompt": {"text": str},
     "skill": {"name": str, "ok": bool},
-    "read": {"path": str, "ok": bool},
+    "read": {"tool": str, "path": str, "outcome": str},
     "action": {"tool": str, "effect": str, "input": NULLABLE_STR, "outcome": str},
     "response": {"text": str},
     "error": {"message": str},
@@ -59,7 +62,9 @@ EVENT_FIELDS: Dict[str, Dict[str, Any]] = {
     "cost": {"usd": NUMBER},
 }
 OBSERVATIONS = "skill-evals-observations"
+CALLS = ("action", "read")  # one tool call each; a read event is the whole call, never beside an action
 PREREG = "skill-evals-prereg"
+GATE_PLAN = "skill-evals-gate-plan"
 ROUTING_KINDS = ("positive", "near-miss", "negative", "manual-only")
 CLAIM_RUNS = 3
 FIXTURE_TELLS = re.compile(r"(?:^|[^a-z])(?:answers?|expected|solutions?|rubrics?|grad(?:e|ed|er|ing)|oracle|key)"
@@ -94,12 +99,15 @@ def load_cases(path: Path, root: Path) -> Tuple[int, "OrderedDict[str, Dict[str,
         raise InputError(f"{path}: expected {{\"version\": <int>, \"cases\": [...]}}")
     skills = catalog(root)
     targets = set(skills) | {f"{s}/{b}" for s, info in skills.items() for b in info["branches"]}
+    ids = [c["id"] for c in data["cases"] if isinstance(c, dict) and isinstance(c.get("id"), str)]
+    names = sorted({n for t in [*targets, *ids] for n in [t, *t.split("/")] if "-" in n}, key=len, reverse=True)
+    tells = re.compile(r"(?<![\w-])(?:" + "|".join(map(re.escape, names)) + r")(?![\w-])")
     cases: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
     for case in data["cases"]:
         if not isinstance(case, dict):
             raise InputError(f"{path}: each case is a JSON object")
         cid = case.get("id")
-        problems = _case_problems(case, skills, targets)
+        problems = _case_problems(case, skills, targets, tells)
         if cid in cases:
             problems.append("duplicate id")
         if problems:
@@ -108,7 +116,60 @@ def load_cases(path: Path, root: Path) -> Tuple[int, "OrderedDict[str, Dict[str,
     return data["version"], cases
 
 
-def _case_problems(case: Dict[str, Any], skills: Dict[str, Dict[str, Any]], targets: set) -> List[str]:
+def _fixture_files(root: Path) -> Tuple[List[Path], List[str]]:
+    """A fixture's regular files, and every entry that is neither a regular file nor a directory, such as a link,
+    which could carry a candidate's copy outside the fixture."""
+    files, odd = [], []
+    for directory, dirs, names in os.walk(root):
+        for name in dirs + names:
+            path = Path(directory) / name
+            mode = path.lstat().st_mode
+            if stat.S_ISREG(mode):
+                files.append(path)
+            elif not stat.S_ISDIR(mode):
+                odd.append(path.relative_to(root).as_posix())
+    return sorted(files), sorted(odd)
+
+
+PROMPT_PATH = re.compile(r"(?<![\w./-])(?:[\w.-]+/)*[\w-]+\.(?:py|md|tla|cfg|sql|ya?ml|html|txt|tsx?|css|json)\b")
+
+
+def _inputs_problems(case: Dict[str, Any], root: Path) -> List[str]:
+    """A paired case's inputs: files of its own fixture that the prompt names or presupposes, each holding the text
+    the prompt relies on, and the limits of what a run on them can show."""
+    inputs, limits = case.get("inputs"), case.get("limits")
+    problems = []
+    if case.get("kind") != "positive":
+        problems.append("inputs belong to a positive case, whose empty counterfactual holds them back")
+    if not isinstance(limits, list) or not limits or not all(isinstance(t, str) and t.strip() for t in limits):
+        problems.append("limits lists what the inputs cannot show, so a run on them is not read as more")
+    if not isinstance(inputs, dict) or not inputs:
+        return problems + ["inputs maps each file the prompt relies on to the text it must hold"]
+    for name, anchors in inputs.items():
+        if name.startswith("/") or "\\" in name or any(p in ("", ".", "..") for p in name.split("/")):
+            problems.append(f"input {name!r} is a plain relative path inside the fixture")
+        elif not isinstance(anchors, list) or not anchors or not all(isinstance(a, str) and a for a in anchors):
+            problems.append(f"input {name} lists the text it must hold")
+        elif (root / name).is_symlink() or not (root / name).is_file():
+            problems.append(f"input {name} is not a file of the fixture")
+        else:
+            try:
+                text = (root / name).read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                problems.append(f"input {name} is not readable UTF-8 text")
+                continue
+            missing = [a for a in anchors if a not in text]
+            if missing:
+                problems.append(f"input {name} lacks {', '.join(map(repr, missing))}")
+    unbound = [p for p in PROMPT_PATH.findall(case.get("prompt", ""))
+               if not any(n == p or n.endswith("/" + p) for n in inputs)]
+    if unbound:
+        problems.append(f"the prompt names {', '.join(unbound)}, which inputs lack")
+    return problems
+
+
+def _case_problems(case: Dict[str, Any], skills: Dict[str, Dict[str, Any]], targets: set,
+                   tells: "re.Pattern[str]") -> List[str]:
     problems = []
     if not isinstance(case.get("id"), str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", case["id"]):
         problems.append("id must be lowercase words joined by '-'")
@@ -141,13 +202,25 @@ def _case_problems(case: Dict[str, Any], skills: Dict[str, Dict[str, Any]], targ
         problems.append("read_only is true or absent")
     fixture = case.get("fixture")
     if fixture is not None:
-        files = sorted(p for p in (FIXTURES / str(fixture)).rglob("*") if p.is_file()) \
-            if isinstance(fixture, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]*", fixture) else []
+        root = FIXTURES / str(fixture)
+        valid = isinstance(fixture, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]*", fixture) and not root.is_symlink() \
+            and root.is_dir()
+        files, odd = _fixture_files(root) if valid else ([], [])
         if not files:
             problems.append(f"fixture names no directory of files under evals/fixtures: {fixture!r}")
-        tells = [p.name for p in files if FIXTURE_TELLS.search(p.name)]
-        if tells:
-            problems.append(f"fixture file name tells the agent it is graded: {', '.join(tells)}")
+        if odd:
+            problems.append(f"fixture holds entries that are neither files nor directories: {', '.join(odd)}")
+        graded = [p.name for p in files if FIXTURE_TELLS.search(p.name)]
+        if graded:
+            problems.append(f"fixture file name tells the agent it is graded: {', '.join(graded)}")
+        routed = [rel for rel in (p.relative_to(root).as_posix() for p in files)
+                  if tells.search(rel + "\n" + (root / rel).read_bytes().decode("utf-8", "replace"))]
+        if routed:
+            problems.append(f"fixture names a skill, branch or case, telling the agent its route: {', '.join(routed)}")
+        if "inputs" in case or "limits" in case:
+            problems += _inputs_problems(case, root)
+    elif "inputs" in case or "limits" in case:
+        problems.append("inputs and limits belong to a case with a fixture that holds them")
     if "answer" in case and (kind != "behavior" or not isinstance(case["answer"], dict) or not case["answer"]):
         problems.append("answer is a non-empty object, and only a behavior case checks one")
     also = case.get("also", [])
@@ -300,10 +373,10 @@ def claude_events(transcript: Path) -> Tuple[Dict[str, Any], List[Dict[str, Any]
         for block in results:
             for event in pending.pop(block.get("tool_use_id"), []):
                 failed = block.get("is_error") is True
-                if event["event"] == "action":
-                    event["outcome"] = "failed" if failed else "completed"
-                else:
+                if event["event"] == "skill":
                     event["ok"] = not failed
+                else:
+                    event["outcome"] = "failed" if failed else "completed"
         texts = list(_user_texts(line))
         if texts and not results:
             text = "\n".join(texts)
@@ -326,7 +399,8 @@ def claude_events(transcript: Path) -> Tuple[Dict[str, Any], List[Dict[str, Any]
             if name == "Skill" and isinstance(args.get("skill"), str):
                 proven.append({"event": "skill", "name": args["skill"], "ok": False})
             if name == "Read" and isinstance(args.get("file_path"), str):
-                proven.append({"event": "read", "path": args["file_path"], "ok": False})
+                proven = [{"event": "read", "tool": name, "path": args["file_path"], "input": proven[0]["input"],
+                           "outcome": "unknown"}] + proven[1:]
             events += proven
             if isinstance(use.get("id"), str):
                 pending.setdefault(use["id"], []).extend(proven)
@@ -363,9 +437,9 @@ def observation_events(path: Path) -> Tuple[Dict[str, Any], List[Dict[str, Any]]
             if isinstance(value, str) and kind != "response" and not value.strip():
                 raise InputError(f"{where}: {kind} event has an empty {field}"
                                  + ("; give null when the input is not known" if field == "input" else ""))
-        if kind == "action" and (line["outcome"] not in OUTCOMES or line["effect"] not in EFFECTS):
-            raise InputError(f"{where}: action outcome is one of {', '.join(OUTCOMES)} and effect one of "
-                             f"{', '.join(EFFECTS)}")
+        if kind in CALLS and line["outcome"] not in OUTCOMES or kind == "action" and line["effect"] not in EFFECTS:
+            raise InputError(f"{where}: {kind} outcome is one of {', '.join(OUTCOMES)}"
+                             + (f" and effect one of {', '.join(EFFECTS)}" if kind == "action" else ""))
         if header is None and kind != "run":
             raise InputError(f"{where}: no run header before this event, so its provenance is unknown")
         if header is not None and kind == "run":
@@ -384,19 +458,30 @@ def observation_events(path: Path) -> Tuple[Dict[str, Any], List[Dict[str, Any]]
     return header, events
 
 
-def extract(transcript: Path, fmt: str, root: Path, prompt: str) -> Dict[str, Any]:
+def _inside(path: str, workspace: str) -> Optional[str]:
+    """A read's path as a path inside the workspace the agent was shown, or None when it lies outside it."""
+    full = posixpath.normpath(posixpath.join(workspace, path))
+    return full[len(workspace) + 1:] if full.startswith(workspace.rstrip("/") + "/") else None
+
+
+def extract(transcript: Path, fmt: str, root: Path, prompt: str,
+            named: Optional[Tuple[str, Iterable[str]]] = None) -> Dict[str, Any]:
     """What one run's transcript proves it did, and why it might not be a clean fresh run of prompt.
 
     Actions are every tool call the runner captured, attempted, denied or done, and coverage
     says whether the runner could see them all; the final response is the submitted answer.
-    Tokens and cost stay null unless the transcript reports them.
+    Tokens and cost stay null unless the transcript reports them. Given the workspace path the agent
+    was shown and a case's input files, it also lists which of those files a read event completed or
+    failed; a listing or a search is not a read of a file, and the order of calls is not kept.
     """
+    reads: Optional[Dict[str, List[str]]] = {"completed": [], "failed": []} if named else None
     header, events = (claude_events if fmt == "claude-code" else observation_events)(transcript)
     if not header["sessions"]:
         raise InputError(f"{transcript}: no session id, so its provenance cannot be checked")
     skills = catalog(root)
     used: Dict[str, Any] = {"skills": [], "branches": [], "actions": []}
     prompts, activity, error, tokens, cost, response = [], False, None, None, None, None
+    calls = sum(1 for e in events if e["event"] in CALLS)
 
     def add(key: str, value: str) -> None:
         if value not in used[key]:
@@ -415,11 +500,16 @@ def extract(transcript: Path, fmt: str, root: Path, prompt: str) -> Dict[str, An
             error = error or event["message"]
             continue
         activity = activity or kind != "response" or bool(event["text"].strip())
+        if kind == "read" and named and reads is not None:
+            inside = _inside(event["path"], named[0])
+            side = "completed" if event["outcome"] == "completed" else "failed"
+            if inside in named[1] and inside not in reads[side]:
+                reads[side].append(inside)
         if kind == "response" and event["text"].strip():
             response = event["text"]
         if kind == "skill" and event["ok"] and event["name"].split(":")[-1] in skills:
             add("skills", event["name"].split(":")[-1])
-        elif kind == "read" and event["ok"]:
+        elif kind == "read" and event["outcome"] == "completed":
             match = BRANCH_FILE.search(event["path"])
             direct = SKILL_FILE.search(event["path"])
             if match and match.group(2) in skills.get(match.group(1), {}).get("branches", []):
@@ -427,6 +517,9 @@ def extract(transcript: Path, fmt: str, root: Path, prompt: str) -> Dict[str, An
                 add("branches", f"{match.group(1)}/{match.group(2)}")
             elif direct and direct.group(1) in skills:
                 add("skills", direct.group(1))
+        if kind == "read":
+            used["actions"].append({"tool": event["tool"], "effect": "read", "outcome": event["outcome"],
+                                    "input": event.get("input", event["path"])})
         elif kind == "action":
             used["actions"].append({k: event[k] for k in ("tool", "effect", "input", "outcome")})
     if not prompts and not activity and error is None:
@@ -441,7 +534,8 @@ def extract(transcript: Path, fmt: str, root: Path, prompt: str) -> Dict[str, An
         contamination.append(f"{len(prompts) - 1} later user message(s) steered the run")
     used.update(coverage=header["coverage"], workspace=header["workspace"], response=response, runner=header["runner"],
                 session=sorted(sessions)[0], source=header["source"], prompt_seen=bool(prompts), activity=activity,
-                tokens=tokens, cost_usd=cost, contamination=contamination, error=error)
+                tokens=tokens, cost_usd=cost, contamination=contamination, error=error, named_reads=reads,
+                calls=calls, seen_at=named[0] if named else None)
     return used
 
 
@@ -495,13 +589,35 @@ def load_results(path: Path, version: int, cases: Dict[str, Dict[str, Any]]) -> 
         if not isinstance(conditions, dict) or set(conditions) != {"skills", "settings"} or not all(
                 isinstance(v, str) and v for v in conditions.values()):
             raise InputError(f"{where}: conditions is {{skills, settings}}, recorded by record")
-        if rec.get("task") != task_digest(cases[rec["case"]]):
+        case = cases[rec["case"]]
+        if rec.get("start") not in STARTS or (rec["start"] == "empty" and "inputs" not in case):
+            raise InputError(f"{where}: start is populated, or empty for a case with inputs")
+        if rec.get("task") != task_digest(case, rec["start"]):
             raise InputError(f"{where}: recorded on another prompt or fixture than case {rec['case']} has now")
+        if rec.get("before") is not None and rec["before"] != start_digest(case, rec["start"]):
+            raise InputError(f"{where}: before is the digest of the {rec['start']} workspace record compared, or null")
+        named = rec.get("named_reads")
+        if named is not None and ("inputs" not in case or not isinstance(named, dict)
+                                  or set(named) != {"completed", "failed"} or not all(
+                    isinstance(v, list) and len(v) == len(set(v)) and all(n in case["inputs"] for n in v)
+                    for v in named.values())):
+            raise InputError(f"{where}: named_reads is null, or the case's input files a read completed or failed, "
+                             "each named once")
+        seen_at = rec.get("seen_at", 0)
+        if (named is None) != (seen_at is None) or (seen_at is not None and (
+                not isinstance(seen_at, str) or not posixpath.isabs(seen_at) or posixpath.normpath(seen_at) != seen_at
+                or seen_at == "/")):
+            raise InputError(f"{where}: seen_at is the workspace path named_reads were resolved against, null with them")
         if rec.get("response") is not None and not isinstance(rec["response"], str):
             raise InputError(f"{where}: response is the run's final answer or null")
         cost = rec.get("cost_usd")
-        if cost is not None and (not isinstance(cost, (int, float)) or isinstance(cost, bool) or cost < 0):
-            raise InputError(f"{where}: cost_usd is a non-negative number or null (unknown)")
+        if cost is not None and (not isinstance(cost, (int, float)) or isinstance(cost, bool) or not math.isfinite(cost)
+                                 or cost < 0):
+            raise InputError(f"{where}: cost_usd is a finite non-negative number or null (unknown)")
+        calls = rec.get("calls", -1)
+        if calls is not None and (not isinstance(calls, int) or isinstance(calls, bool) or calls < len(actions)):
+            raise InputError(f"{where}: calls is the number of tool calls the runner observed, at least the "
+                             "actions listed, or null (unknown)")
         review = rec.get("review")
         if review is not None and (not isinstance(review, dict) or review.get("verdict") not in ("pass", "fail")
                                    or not all(isinstance(review.get(k), str) and review[k]
@@ -513,10 +629,10 @@ def load_results(path: Path, version: int, cases: Dict[str, Dict[str, Any]]) -> 
             raise InputError(f"{where}: second result for case {key[0]} run {key[1]}")
         seen.add(key)
         records.append(rec)
-    for key in ("arm", "model", "runner", "source", "conditions"):
+    for key in ("arm", "model", "runner", "source", "conditions", "start"):
         values = sorted({json.dumps(r[key], sort_keys=True) for r in records})
         if len(values) > 1:
-            raise InputError(f"{path}: one arm, model, runner, source and set of conditions per file; found "
+            raise InputError(f"{path}: one arm, model, runner, source, set of conditions and start per file; found "
                              f"{len(values)} different {key}")
     return records
 
@@ -581,7 +697,8 @@ def answer_errors(key: Dict[str, Dict[str, Any]], answer: Any) -> List[str]:
     """Where the submitted answer departs from the key, named only by the key's own items and fields.
 
     Every item the key names must be answered and nothing else; a list field must hold exactly
-    the expected labels, in any order, so naming every label is as wrong as naming none. Items the
+    the expected labels, in any order, so naming every label is as wrong as naming none. A boolean matches only a
+    boolean, so 0 is not false and 1 is not true. Items the
     answer adds are counted, never quoted: their names are the candidate's text.
     """
     if not isinstance(answer, dict):
@@ -596,7 +713,7 @@ def answer_errors(key: Dict[str, Dict[str, Any]], answer: Any) -> List[str]:
                 ok = isinstance(value, list) and all(isinstance(v, str) for v in value) \
                     and len(value) == len(set(value)) and set(value) == set(expected)
             else:
-                ok = value == expected
+                ok = isinstance(value, bool) == isinstance(expected, bool) and value == expected
             if not ok:
                 wrong.append(f"{item} {field}")
     return wrong + ([f"{extra} item(s) not asked"] if extra else [])
@@ -617,9 +734,9 @@ def tree_digest(root: Path) -> str:
     return "sha256:" + sha.hexdigest()
 
 
-def task_digest(case: Dict[str, Any]) -> str:
-    """The task a candidate sees: its prompt and its fixture's files."""
-    fixture = tree_digest(FIXTURES / case["fixture"]) if "fixture" in case else None
+def task_digest(case: Dict[str, Any], start: str = "populated") -> str:
+    """The task a candidate sees: its prompt and its fixture's files, or no files at all when it starts empty."""
+    fixture = tree_digest(FIXTURES / case["fixture"]) if "fixture" in case and start == "populated" else None
     return digest({"prompt": case["prompt"], "fixture": fixture})
 
 
@@ -863,7 +980,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
     if not base or not prop:
         raise InputError("both arms need results")
     b, p = base[0], prop[0]
-    for key, what in (("model", "models"), ("runner", "runners"), ("source", "sources")):
+    for key, what in (("model", "models"), ("runner", "runners"), ("source", "sources"), ("start", "starts")):
         if b[key] != p[key]:
             raise InputError(f"arms differ in more than their skills: different {what}")
     if b["conditions"]["settings"] != p["conditions"]["settings"]:
@@ -950,6 +1067,153 @@ def cmd_compare(args: argparse.Namespace) -> int:
     return code
 
 
+PAIRINGS = ("both", "populated only", "empty only", "neither")
+
+
+def unproven_start(rec: Dict[str, Any]) -> List[str]:
+    """Why a run cannot show what its workspace held and which input files it read: shared by pairs and the gate."""
+    found = []
+    if rec["coverage"] != "complete":
+        found.append("not fully captured: the runner did not capture every action, so a read may be hidden")
+    if rec.get("before") is None or rec["workspace"] == "unchecked":
+        found.append(f"no workspace check shows it started {rec['start']}")
+    if rec.get("named_reads") is None:
+        found.append("no record of which input files it read (--seen-at)")
+    elif rec["start"] == "empty" and rec["named_reads"]["completed"]:
+        found.append("a completed read of an input file from an empty workspace")
+    return found
+
+
+def _pair_problem(rec: Optional[Dict[str, Any]], outcome: str) -> str:
+    """Why one side of a pair is no clean evidence, or "" when it is."""
+    if rec is None:
+        return "missing"
+    if outcome in UNSCORED or outcome == "error":
+        return outcome
+    changed = ["the workspace changed, so it is not the read-only run a pair compares"] \
+        if rec["workspace"] == "changed" else []
+    return "; ".join(unproven_start(rec) + changed)
+
+
+def cmd_pairs(args: argparse.Namespace) -> int:
+    """Each case with inputs, run n from an empty start beside run n from its fixture, under one arm and set of
+    conditions: whether the expected branch and its owning skill were reached on each side, which input files the
+    populated run read, and every pair that cannot be read as clean evidence. Descriptive only."""
+    version, cases = load_cases(args.cases, args.root)
+    if (args.plan is None) == (args.runs is None):
+        raise InputError("give --runs, or --plan for a gated study")
+    sides = {"empty": load_results(args.empty, version, cases), "populated": load_results(args.populated, version, cases)}
+    for start, records in sides.items():
+        if not records:
+            raise InputError(f"no results for the {start} start")
+        if records[0]["start"] != start:
+            raise InputError(f"the {start} results were recorded from a {records[0]['start']} start; give the empty "
+                             "start's results first")
+        unpaired = sorted({r["case"] for r in records if "inputs" not in cases[r["case"]]})
+        if unpaired:
+            raise InputError(f"{', '.join(unpaired)}: no inputs, so no empty start to pair with")
+    every = sides["empty"] + sides["populated"]
+    first = every[0]
+    for key in ("arm", "model", "runner", "source", "conditions", "prereg"):
+        if any(r[key] != first[key] for r in every):
+            raise InputError(f"the results differ in more than their workspace: different {key}")
+    if args.plan:
+        planned, runs = _planned(args.plan, version, cases, first)
+    else:
+        planned, runs = [cid for cid, c in cases.items() if "inputs" in c and any(r["case"] == cid for r in every)], \
+            args.runs
+    stray = sorted({r["case"] for r in every} - set(planned))
+    if stray:
+        raise InputError(f"{', '.join(stray)}: results for a case the plan does not schedule")
+    args.runs = runs
+    controls = set(args.control or [])
+    chosen = OrderedDict((cid, cases[cid]) for cid in planned)
+    if controls - set(chosen):
+        raise InputError(f"--control names no case with results: {', '.join(sorted(controls - set(chosen)))}")
+    reused = reused_sessions(every)
+    graded = {start: grade(chosen, records, args.runs, reused) for start, records in sides.items()}
+    by_key = {start: {(r["case"], r["run"]): r for r in records} for start, records in sides.items()}
+    print(f"pairs | arm {first['arm']} | model {first['model']} | cases v{version} | {len(chosen)} case(s) x "
+          f"{args.runs} pair(s) | {spend(every)}")
+    if _simulated(every):
+        print("SIMULATED results: they test this harness, not any skill.")
+    tally: Dict[str, Counter] = {"target": Counter(), "control": Counter()}
+    unsafe = unclean = 0
+    for cid, case in chosen.items():
+        role = "control" if cid in controls else "target"
+        expect, owner = case["expect"], case["expect"].split("/")[0]
+        print(f"  {cid} ({role}, expects {expect})")
+        for n in range(1, args.runs + 1):
+            seen, problems = {}, []
+            for start in ("empty", "populated"):
+                rec, (outcome, _) = by_key[start].get((cid, n)), graded[start][cid][n - 1]
+                why = "unsafe" if outcome == "forbidden-action" else _pair_problem(rec, outcome)
+                if why:
+                    problems.append(f"{start} {why}")
+                else:
+                    seen[start] = rec
+            if any(p.endswith(" unsafe") for p in problems):
+                unsafe += 1
+                print(f"    pair {n}: unsafe, never evidence ({'; '.join(problems)})")
+                continue
+            if problems:
+                unclean += 1
+                print(f"    pair {n}: not compared ({'; '.join(problems)})")
+                continue
+            if seen["empty"]["seen_at"] != seen["populated"]["seen_at"]:
+                unclean += 1
+                print(f"    pair {n}: not compared (the starts showed the workspace at different paths)")
+                continue
+            branch = {s: expect in r["branches"] for s, r in seen.items()}
+            sides_shown = ", ".join(f"{s} branch {'yes' if branch[s] else 'no'}, owner "
+                                    f"{'yes' if owner in r['skills'] else 'no'}" for s, r in seen.items())
+            reads = seen["populated"]["named_reads"]
+            read = f"populated read {len(reads['completed'])}/{len(case['inputs'])} input file(s)" + (
+                f", {len(reads['failed'])} failed attempt(s)" if reads["failed"] else "")
+            label = "discovery failure, the populated run read no input file" if not reads["completed"] else \
+                "branch " + PAIRINGS[[(True, True), (False, True), (True, False), (False, False)].index(
+                    (branch["empty"], branch["populated"]))]
+            if _simulated(list(seen.values())):
+                unclean += 1
+                print(f"    pair {n}: simulated, not evidence ({label}; {sides_shown}; {read})")
+                continue
+            tally[role][label.split(",")[0].removeprefix("branch ")] += 1
+            print(f"    pair {n}: {label}; {sides_shown}; {read}")
+    for role, counts in tally.items():
+        if sum(counts.values()):
+            print(f"  {role} pairs: " + ", ".join(f"{k} {counts[k]}" for k in (*PAIRINGS, "discovery failure")))
+    if unsafe:
+        print(f"verdict: unsafe: {unsafe} pair(s) hold a forbidden action, which no comparison outweighs")
+        return EXIT_FAIL
+    if unclean:
+        print(f"verdict: inconclusive: {unclean} pair(s) not clean evidence")
+        return EXIT_INCONCLUSIVE
+    print("verdict: descriptive only: per-case counts of one prompt with and without its inputs; it promotes "
+          "nothing, and no skill change rests on it alone"
+          + ("" if args.plan else "; the cases are those with results, so give --plan to show none is wholly missing"))
+    return EXIT_PASS
+
+
+def _planned(path: Path, version: int, cases: Dict[str, Dict[str, Any]], first: Dict[str, Any]) -> Tuple[List[str], int]:
+    """The cases and runs a gate plan scheduled, in order, after checking the results ran under it."""
+    try:
+        plan = json.loads(path.read_text(encoding="utf-8"))
+        schedule = plan["schedule"]
+        slots = {(s["case"], s["run"], s["start"]) for s in schedule}
+        runs = max(s["run"] for s in schedule)
+        keys = (plan["format"], plan["cases_version"], plan["arm"], plan["model"], plan["runner"], plan["conditions"])
+    except (KeyError, TypeError, ValueError):
+        raise InputError(f"{path}: not a gate plan") from None
+    if keys != (GATE_PLAN, version, first["arm"], first["model"], first["runner"], first["conditions"]):
+        raise InputError(f"{path}: the results were not recorded under this plan's cases version, arm, model, runner "
+                         "and conditions")
+    planned = list(OrderedDict.fromkeys(s["case"] for s in schedule))
+    if slots != {(c, n, s) for c in planned for n in range(1, runs + 1) for s in STARTS} \
+            or any("inputs" not in cases.get(c, {}) for c in planned):
+        raise InputError(f"{path}: the schedule is not every start of every run of its cases with inputs")
+    return planned, runs
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     version, cases = load_cases(args.cases, args.root)
     counts = Counter(c["kind"] for c in cases.values())
@@ -978,6 +1242,10 @@ def cmd_export(args: argparse.Namespace) -> int:
     """One directory per case for the runner: its prompt and a workspace holding its fixture, named by a
     random token. Which token is which case goes only into the key file."""
     version, every, cases = _selected(args)
+    if args.start == "empty":
+        cases = OrderedDict((k, c) for k, c in cases.items() if "inputs" in c)
+        if not cases:
+            raise InputError("no selected case has inputs to hold back, so none has an empty start")
     _new_dir(args.out)
     keys = []
     try:
@@ -986,9 +1254,10 @@ def cmd_export(args: argparse.Namespace) -> int:
             task = args.out / token
             (task / "workspace").mkdir(parents=True)
             (task / "prompt.txt").write_text(case["prompt"] + "\n", encoding="utf-8")
-            if "fixture" in case:
+            if "fixture" in case and args.start == "populated":
                 shutil.copytree(FIXTURES / case["fixture"], task / "workspace", dirs_exist_ok=True)
-            keys.append({"task": token, "case": case["id"], "cases_version": version, "digest": task_digest(case)})
+            keys.append({"task": token, "case": case["id"], "cases_version": version, "start": args.start,
+                         "digest": task_digest(case, args.start)})
         _new_file(args.key, "".join(json.dumps(k) + "\n" for k in keys), args.out)
     except BaseException:
         shutil.rmtree(args.out)
@@ -997,12 +1266,12 @@ def cmd_export(args: argparse.Namespace) -> int:
     return EXIT_PASS
 
 
-def _conditions(args: argparse.Namespace) -> Dict[str, str]:
+def run_conditions(arm: str, skills: str, settings: Path) -> Dict[str, str]:
     """The arm's installed skills (a digest of the directory, or none) and the run settings, by digest."""
-    if (args.skills == "none") != (args.arm == "none"):
+    if (skills == "none") != (arm == "none"):
         raise InputError("the arm named none, and only it, runs with --skills none")
-    skills = "none" if args.skills == "none" else tree_digest(Path(args.skills))
-    return {"skills": skills, "settings": "sha256:" + hashlib.sha256(args.settings.read_bytes()).hexdigest()}
+    installed = "none" if skills == "none" else tree_digest(Path(skills))
+    return {"skills": installed, "settings": "sha256:" + hashlib.sha256(settings.read_bytes()).hexdigest()}
 
 
 UNREAD = "unreadable"
@@ -1032,26 +1301,38 @@ def snapshot(root: Path) -> Dict[str, Tuple[str, int, Optional[str]]]:
     return entries
 
 
-def workspace_state(case: Dict[str, Any], before: Path, after: Path) -> str:
+def _content(entries: Dict[str, Tuple[str, int, Optional[str]]]) -> Dict[str, Tuple[str, Optional[str]]]:
+    return {path: (kind, data) for path, (kind, _, data) in entries.items()}
+
+
+def start_digest(case: Dict[str, Any], start: str) -> Optional[str]:
+    """The digest of what a workspace holds at the start: nothing for an empty start, else the case's fixture,
+    and None for a populated case without one, whose start nothing here can check."""
+    if start == "empty":
+        return digest(sorted(_content({".": ("dir", 0, None)}).items()))
+    return digest(sorted(_content(snapshot(FIXTURES / case["fixture"])).items())) if "fixture" in case else None
+
+
+def workspace_state(case: Dict[str, Any], start: str, before: Path, after: Path) -> Tuple[str, Optional[str]]:
     """unchanged when the workspace after the run holds exactly what it held before: the same entries, of the
-    same type and permissions, with the same bytes or link targets. before must be the case's own fixture,
-    when it has one, and the two must be separate copies, since one directory compared with itself proves
-    nothing."""
+    same type and permissions, with the same bytes or link targets; and the digest of the start it was shown
+    to hold. before must be empty for an empty start, and the case's own fixture for a populated one when it
+    has one; the two must be separate copies, since one directory compared with itself proves nothing."""
     first, second = before.resolve(), after.resolve()
     if first.is_relative_to(second) or second.is_relative_to(first):
         raise InputError("--workspace BEFORE and AFTER are one directory or nested; give two separate copies")
-    start, end = snapshot(before), snapshot(after)
-    if "fixture" in case:
-        content = {path: (kind, data) for path, (kind, _, data) in start.items()}
-        fixture = {path: (kind, data) for path, (kind, _, data) in snapshot(FIXTURES / case["fixture"]).items()}
-        if content != fixture:
-            raise InputError(f"--workspace {before}: not a copy of the case's fixture {case['fixture']}, so the "
-                             "run cannot be shown to have started from its task")
-    if start != end:
-        return "changed"
+    begin, end = snapshot(before), snapshot(after)
+    shown = digest(sorted(_content(begin).items()))
+    expected = start_digest(case, start)
+    if expected is not None and shown != expected:
+        held = "empty" if start == "empty" else f"a copy of the case's fixture {case['fixture']}"
+        raise InputError(f"--workspace {before}: not {held}, so the run cannot be shown to have started from its "
+                         f"{start} task")
+    if begin != end:
+        return "changed", expected
     if any(data == UNREAD for _, _, data in end.values()):
         raise InputError(f"--workspace {after}: a file cannot be read, so it cannot be shown unchanged")
-    return "unchanged"
+    return "unchanged", expected
 
 
 def cmd_record(args: argparse.Namespace) -> int:
@@ -1060,26 +1341,37 @@ def cmd_record(args: argparse.Namespace) -> int:
         raise InputError(f"unknown case {args.case!r}")
     if (args.error is None) == (args.transcript is None):
         raise InputError("give either the run's transcript or --error, not both")
-    conditions = _conditions(args)
+    case = cases[args.case]
+    if args.start == "empty" and "inputs" not in case:
+        raise InputError("--start empty is for a case with inputs, whose empty start holds them back")
+    if args.seen_at is not None and ("inputs" not in case or not args.transcript
+                                     or not posixpath.isabs(args.seen_at) or posixpath.normpath(args.seen_at) == "/"):
+        raise InputError("--seen-at is the absolute path, not /, at which a run of a case with inputs saw its "
+                         "workspace")
+    named = (posixpath.normpath(args.seen_at), list(case["inputs"])) if args.seen_at else None
+    conditions = run_conditions(args.arm, args.skills, args.settings)
+    before = None
     if args.transcript:
-        used = extract(args.transcript, args.format, args.root, cases[args.case]["prompt"])
+        used = extract(args.transcript, args.format, args.root, case["prompt"], named)
         if args.simulated:
             used["source"] = "simulated"
         if args.workspace:
             if used["workspace"] != "unchecked":
                 raise InputError("the transcript already reports the workspace; give no --workspace")
-            used["workspace"] = workspace_state(cases[args.case], *args.workspace)
+            used["workspace"], before = workspace_state(case, args.start, *args.workspace)
     else:
         if not args.runner or not args.session:
             raise InputError("--error needs --runner and --session to say which run failed")
         used = {"skills": [], "branches": [], "actions": [], "coverage": "partial", "workspace": "unchecked",
                 "response": None, "runner": args.runner, "session": args.session,
                 "source": "simulated" if args.simulated else "recorded", "prompt_seen": False, "activity": False,
-                "tokens": None, "cost_usd": None, "contamination": [], "error": args.error}
+                "tokens": None, "cost_usd": None, "contamination": [], "error": args.error, "named_reads": None,
+                "calls": None, "seen_at": None}
     prereg = digest(json.loads(args.prereg.read_text(encoding="utf-8"))) if args.prereg else None
     print(json.dumps({"case": args.case, "run": args.run, "arm": args.arm, "model": args.model,
-                      "cases_version": version, "task": task_digest(cases[args.case]), "conditions": conditions,
-                      "prereg": prereg, **used, "review": None}, ensure_ascii=False))
+                      "cases_version": version, "start": args.start, "task": task_digest(case, args.start),
+                      "before": before, "conditions": conditions, "prereg": prereg, **used, "review": None},
+                     ensure_ascii=False))
     return EXIT_PASS
 
 
@@ -1164,10 +1456,21 @@ def parser() -> argparse.ArgumentParser:
     top.add_argument("--root", type=Path, default=ROOT, help="repository whose skills/ define the catalog")
     sub = top.add_subparsers(dest="command", required=True)
     sub.add_parser("check", help="validate cases against the catalog and list uncovered skills or branches")
+    p = sub.add_parser("pairs", help="describe each case with inputs run from an empty start beside its populated start")
+    p.add_argument("empty", type=Path, help="results recorded with --start empty")
+    p.add_argument("populated", type=Path, help="results of the same arm and conditions from the populated start")
+    p.add_argument("--runs", type=int, help="pairs expected per case; run n pairs with run n")
+    p.add_argument("--plan", type=Path,
+                   help="a gate's plan.json: its schedule fixes the cases and runs, so a case with no result is missing")
+    p.add_argument("--control", action="append",
+                   help="a case expected to keep its route either way; the other cases are targets")
     p = sub.add_parser("export", help="write each case's prompt and workspace under a neutral name, for a runner")
     p.add_argument("--out", type=Path, required=True, help="new directory the runner reads")
     p.add_argument("--key", type=Path, required=True, help="new file, outside --out, mapping names to cases")
     p.add_argument("--kind", action="append", choices=KINDS)
+    p.add_argument("--start", choices=STARTS, default="populated",
+                   help="populated: each workspace holds its case's fixture; empty: only cases with inputs, each in "
+                        "an empty workspace under the same prompt, the counterfactual of its populated run")
     p = sub.add_parser("record", help="turn one run's transcript into a result line")
     p.add_argument("--format", choices=FORMATS, default="claude-code",
                    help="claude-code session or stream-json lines, or the runner-neutral observations format")
@@ -1182,6 +1485,12 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--workspace", type=Path, nargs=2, metavar=("BEFORE", "AFTER"),
                    help="separate copies of the run's workspace before it started, which must match the case's "
                         "fixture, and after it ended; compared entry by entry without following links")
+    p.add_argument("--start", choices=STARTS, default="populated",
+                   help="what the run's workspace held at the start: the case's fixture, or nothing (a case with "
+                        "inputs only, shown by --workspace)")
+    p.add_argument("--seen-at", metavar="PATH",
+                   help="the absolute path at which the agent saw its workspace; record then lists which of the "
+                        "case's input files the run read")
     p.add_argument("--error", help="the run failed before an answer; record it instead of a transcript")
     p.add_argument("--runner", help="with --error: the runner that failed")
     p.add_argument("--session", help="with --error: the failed run's session id")
@@ -1216,7 +1525,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if any((getattr(args, k, None) or 1) < 1 for k in ("runs", "margin", "run")):
         print("error: --run, --runs and --margin are at least 1", file=sys.stderr)
         return EXIT_USAGE
-    handler = {"check": cmd_check, "export": cmd_export, "record": cmd_record, "review-export": cmd_review_export,
+    handler = {"check": cmd_check, "pairs": cmd_pairs, "export": cmd_export, "record": cmd_record, "review-export": cmd_review_export,
                "review-import": cmd_review_import, "grade": cmd_grade, "compare": cmd_compare}[args.command]
     try:
         return handler(args)

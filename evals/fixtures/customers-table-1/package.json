@@ -1,0 +1,7 @@
+{
+  "name": "crm-web",
+  "version": "4.2.1",
+  "private": true,
+  "dependencies": { "react": "^18.3.1", "react-dom": "^18.3.1", "date-fns": "^3.6.0" },
+  "devDependencies": { "typescript": "^5.4.5", "vite": "^5.2.0" }
+}

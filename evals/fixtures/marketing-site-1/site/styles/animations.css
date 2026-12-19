@@ -1,0 +1,19 @@
+.fade-in-up { animation: fadeInUp 1.6s ease-in both; }
+@keyframes fadeInUp {
+  from { opacity: 0; margin-top: 60px; }
+  to { opacity: 1; margin-top: 0; }
+}
+
+.pulse { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.6); width: 180px; }
+  50% { box-shadow: 0 0 0 18px rgba(37, 99, 235, 0); width: 196px; }
+}
+
+.reveal { position: relative; top: 40px; opacity: 0; transition: all 0.8s; }
+.reveal.visible { top: 0; opacity: 1; }
+
+.plan { transition: height 0.4s, left 0.4s; }
+.plan:hover { height: 340px; left: -6px; }
+
+.choose { }

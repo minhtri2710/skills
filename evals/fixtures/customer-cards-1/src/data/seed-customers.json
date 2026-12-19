@@ -1,0 +1,5 @@
+[
+  { "id": "c1", "firstName": "Ana", "lastName": "Silva", "email": "ana@example.com", "company": { "name": "Acme" }, "since": "2021-03-02" },
+  { "id": "c2", "firstName": "Ben", "lastName": "Okafor", "email": "ben@example.com", "company": { "name": "Globex" }, "since": "2022-07-19" },
+  { "id": "c3", "firstName": "Chen", "lastName": "Li", "email": "chen@example.com", "company": { "name": "Initech" }, "since": "2023-11-05" }
+]

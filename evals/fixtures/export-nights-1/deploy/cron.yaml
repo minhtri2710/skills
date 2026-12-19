@@ -1,0 +1,6 @@
+jobs:
+  - name: export-orders
+    schedule: "5 0 * * *"      # 00:05 server time (Europe/Berlin)
+    command: python -m jobs.export_orders
+    env:
+      LOG_LEVEL: INFO

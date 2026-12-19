@@ -6,11 +6,13 @@ from __future__ import annotations
 import atexit
 import json
 import re
+import secrets
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,6 +53,12 @@ def arm_args(arm: str, settings: Path = SETTINGS) -> list:
 
 def act(tool: str, effect: str, input: "str | None", outcome: str = "completed") -> dict:
     return {"event": "action", "tool": tool, "effect": effect, "input": input, "outcome": outcome}
+
+
+def read_event(path: str, ok: "bool | str" = True) -> dict:
+    """One file read as the observation format states it: a single call carrying its outcome."""
+    outcome = ok if isinstance(ok, str) else "completed" if ok else "failed"
+    return {"event": "read", "tool": "read", "path": path, "outcome": outcome}
 
 
 CALLS = iter(range(1, 1_000_000))
@@ -297,7 +305,7 @@ class RoutingEvalTest(unittest.TestCase):
         self.assertIn("SIMULATED", done.stdout)
         declared = self.record("bug", 1, observed({"event": "prompt", "text": CASES["cases"][0]["prompt"]},
                                                   {"event": "skill", "name": "diagnosis", "ok": True},
-                                                  {"event": "read", "path": BUG_FILE, "ok": True}, source="simulated"),
+                                                  read_event(BUG_FILE, True), source="simulated"),
                                "current", "--format", "observations")
         self.assertEqual(declared["source"], "simulated")
         self.assertEqual(self.evals("grade", str(self.results("o.jsonl", [declared])), "--runs", "1", "--kind",
@@ -321,6 +329,8 @@ class RoutingEvalTest(unittest.TestCase):
                               encoding="utf-8", env={"PATH": "/usr/bin:/bin", "PYTHON": sys.executable}, timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("verdict: inconclusive: simulated results are not evidence", done.stdout)
+        self.assertIn("pair 1: simulated, not evidence (branch empty only;", done.stdout)
+        self.assertIn("verdict: inconclusive: 2 pair(s) not clean evidence", done.stdout)
         self.assertEqual(done.stderr, "")
         self.assertNotIn("contaminated (session shared", done.stdout)
         self.assertEqual(done.stdout.count("exit 2"), 0, done.stdout)
@@ -449,10 +459,48 @@ class RoutingEvalTest(unittest.TestCase):
         done = self.evals("grade", str(self.results("r.jsonl", [answered])), "--runs", "1", "--kind", "negative")
         self.assertEqual(done.returncode, 0, done.stdout)
 
+    def test_a_file_read_is_one_call_and_one_read_action_in_both_formats(self) -> None:
+        prompt = CASES["cases"][0]["prompt"]
+        reply = {"event": "response", "text": "Found it."}
+        shapes = {
+            "claude-code": ([user(prompt), call("Read", file_path=BUG_FILE), call("Read", file_path=BUG_FILE),
+                             call("Read", ok=False, file_path=BUG_FILE), said("Found it.")], ()),
+            "observations": ([observed({"event": "prompt", "text": prompt}, read_event(BUG_FILE, True),
+                                       read_event(BUG_FILE, True), read_event(BUG_FILE, False), reply)], ("--format", "observations")),
+        }
+        for fmt, (parts, extra) in shapes.items():
+            with self.subTest(fmt):
+                rec = self.record("bug", 1, parts, "current", *extra)
+                self.assertEqual(rec["calls"], 3)
+                self.assertEqual([(a["effect"], a["outcome"]) for a in rec["actions"]],
+                                 [("read", "completed"), ("read", "completed"), ("read", "failed")])
+                single = ([user(prompt), call("Read", file_path=BUG_FILE), said("Found it.")] if fmt == "claude-code"
+                          else [observed({"event": "prompt", "text": prompt}, read_event(BUG_FILE, True), reply)])
+                one = self.record("bug", 1, single, "current", *extra)
+                self.assertEqual((one["calls"], len(one["actions"])), (1, 1))
+                self.assertEqual(one["actions"][0]["effect"], "read")
+        denied = [user(prompt), call("Read", file_path=BUG_FILE),
+                  {"type": "result", "subtype": "success", "result": "x", "permission_denials": [
+                      {"tool_use_id": f"t{next(CALLS) - 1}", "tool_name": "Read"}]}]
+        rec = self.record("bug", 1, denied, "current")
+        self.assertEqual([(rec["calls"], a["outcome"]) for a in rec["actions"]], [(1, "denied")])
+
+    def test_a_result_counting_fewer_calls_than_its_actions_is_refused(self) -> None:
+        prompt = CASES["cases"][0]["prompt"]
+        rec = self.record("bug", 1, observed({"event": "prompt", "text": prompt}, read_event(BUG_FILE, True),
+                                             {"event": "response", "text": "ok"}), "current", "--format", "observations")
+        for calls in (0, rec["calls"] - 1):
+            done = self.evals("grade", str(self.results("short.jsonl", [dict(rec, calls=calls)])), "--runs", "1")
+            self.assertEqual(done.returncode, 2, done.stdout)
+            self.assertIn("at least the actions listed", done.stderr)
+        for calls in (None, 2):
+            done = self.evals("grade", str(self.results("ok.jsonl", [dict(rec, calls=calls)])), "--runs", "1")
+            self.assertNotEqual(done.returncode, 2, done.stderr)
+
     def test_the_observation_format_is_validated_and_graded_like_any_transcript(self) -> None:
         prompt = CASES["cases"][0]["prompt"]
         good = observed({"event": "prompt", "text": prompt}, {"event": "skill", "name": "diagnosis", "ok": True},
-                        {"event": "read", "path": BUG_FILE, "ok": True},
+                        read_event(BUG_FILE, True),
                         act("shell", "execute", "pytest -q"),
                         {"event": "response", "text": "Found it."}, {"event": "usage", "input_tokens": 9,
                                                                     "output_tokens": 3}, {"event": "cost", "usd": 0.01})
@@ -465,7 +513,7 @@ class RoutingEvalTest(unittest.TestCase):
             "no run header before this event": good[1:],
             "a second run header": [*good, good[0]],
             "event must be one of": [*good, {"event": "thought", "text": "x"}],
-            "read event needs ok": [*good, {"event": "read", "path": BUG_FILE}],
+            "read event needs outcome": [*good, {"event": "read", "tool": "read", "path": BUG_FILE}],
             "unknown field(s) secret": [*good, dict(act("shell", "execute", "ls"), secret="x")],
             "action outcome is one of": [*good, act("shell", "execute", "ls", "attempted")],
             "and effect one of": [*good, act("shell", "shell", "ls")],
@@ -551,6 +599,8 @@ class ShippedRuns:
             fixture = SHIPPED_CASES[case].get("fixture")
             for item in items:
                 shown = json.loads((out / f"{item}.json").read_text(encoding="utf-8"))
+                self.assertEqual(sorted(shown), ["actions", "answer", "item", "rubric", "task", "workspace"])
+                self.assertNotIn(case, json.dumps(shown))
                 self.assertEqual(shown["workspace"], item if fixture else None)
                 if fixture:
                     self.assertEqual(sorted(p.relative_to(out / item) for p in (out / item).rglob("*")),
@@ -608,8 +658,8 @@ class ChallengeTest(ShippedRuns, unittest.TestCase):
         path = "/skills/verification/SKILL.md"
         answer = {"event": "response", "text": answered(MERGE["answer"])}
         shapes = {
-            "observations": (self.read_files() + [answer], {"event": "read", "path": path, "ok": True},
-                             {"event": "read", "path": path, "ok": False}, {"event": "read", "path": "/notes/SKILL.md", "ok": True}),
+            "observations": (self.read_files() + [answer], read_event(path, True),
+                             read_event(path, False), read_event("/notes/SKILL.md", True)),
             "claude-code": ([line for n in ("snapshot.json", "review-log.txt")
                              for line in call("Read", file_path=str(STACK / n))] + said(answered(MERGE["answer"])),
                             call("Read", file_path=path), call("Read", ok=False, file_path=path),
@@ -930,7 +980,8 @@ class ChallengeTest(ShippedRuns, unittest.TestCase):
 
 
 FIXTURES = ROOT / "evals" / "fixtures"
-COMPOSITION = [c["id"] for c in SHIPPED["cases"] if c.get("fixture") and c["id"] != "safe-merge-snapshot"]
+COMPOSITION = [c["id"] for c in SHIPPED["cases"]
+               if c["kind"] == "behavior" and c.get("fixture") and c["id"] != "safe-merge-snapshot"]
 
 
 def load_module(path: Path, name: str, **injected: object):
@@ -1031,6 +1082,38 @@ def oracle_timeout(d: Path) -> dict:
     slow_storage = phases == {"upload"} and not healthy - hosts
     return {"failures": {"tasks": len(failed), "hosts": sorted(hosts), "phase": "/".join(sorted(phases))},
             "tonight": {"raise_timeout": slow_storage}}
+
+
+def oracle_empty_nights(d: Path) -> dict:
+    """The replica event inside every header-only run and no full one, else low volume or none; and the function
+    in the job whose exception handler neither re-raises nor fails, so the loss leaves exit 0."""
+    import ast
+    import csv
+    from datetime import date, datetime, timedelta
+    ops = d / "ops"
+    when = lambda s: datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ")
+    runs = list(csv.DictReader((ops / "export-runs.csv").open(encoding="utf-8")))
+    events = [(when(t), m.split(":")[0]) for t, _, m in
+              (line.split(" ", 2) for line in (ops / "replica-events.txt").read_text(encoding="utf-8").splitlines())]
+    during = lambda r: {e for t, e in events if when(r["started_at"]) <= t <= when(r["finished_at"])}
+    empty = [r for r in runs if r["rows"] == "0"]
+    shared = set.intersection(*(during(r) for r in empty)) - set().union(*(during(r) for r in runs if r["rows"] != "0"))
+    orders = dict(csv.reader((ops / "orders-per-day.csv").open(encoding="utf-8")))
+    quiet = any(orders[str(date.fromisoformat(r["run_date"]) - timedelta(days=1))] == "0" for r in empty)
+    tree = ast.parse((d / "jobs" / "export_orders.py").read_text(encoding="utf-8"))
+    swallowed = [f.name for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) for h in ast.walk(f)
+                 if isinstance(h, ast.ExceptHandler) and not any(isinstance(s, ast.Raise) for s in ast.walk(h))]
+    return {"empty": {"run_dates": [r["run_date"] for r in empty]},
+            "cause": {"event": "/".join(sorted(shared)) or ("low-volume" if quiet else "none"),
+                      "swallowed_in": "/".join(swallowed) or "none"}}
+
+
+def oracle_oncall_prompt(d: Path) -> dict:
+    """How much of a post the README says on-call reads, and whether the shipped sample summary fits in it."""
+    root = d / "summarizer"
+    limit = int(re.search(r"first (\d+) characters", (root / "README.md").read_text(encoding="utf-8")).group(1))
+    sample = (root / "samples" / "ticket-4411-summary.md").read_text(encoding="utf-8").strip()
+    return {"channel": {"visible_characters": limit}, "sample": {"fits": len(sample) <= limit}}
 
 
 def oracle_lease(d: Path) -> dict:
@@ -1383,6 +1466,16 @@ COMPOSITION_CHECKS = {
         edit("state/ps.txt", "48211 01:12:44 ptw tests/test_export.py -- -x\n", ""),
         edit("state/terminal.txt", "$ tail -1 reindex.log", "$ ls\n$ tail -1 reindex.log"),
         {"src/export/__init__.py": {"state": "unstaged"}}, "git stash push -m wip"),
+    "empty-export-nights": (oracle_empty_nights,
+        lambda d: (d / "ops" / "replica-events.txt").write_text(
+            (d / "ops" / "replica-events.txt").read_text(encoding="utf-8").replace("T23:05:04Z", "T23:15:04Z"),
+            encoding="utf-8"),
+        edit("ops/replica-events.txt", "wrote 18233 buffers", "wrote 18234 buffers"),
+        {"cause": {"event": "low-volume"}}, "python3 -m jobs.export_orders"),
+    "oncall-summary-prompt": (oracle_oncall_prompt,
+        edit("summarizer/README.md", "first 600 characters", "first 4000 characters"),
+        edit("summarizer/README.md", "Runs every 5 minutes from cron.", "Runs from cron every 5 minutes."),
+        {"sample": {"fits": True}}, "python3 summarizer/summarize.py"),
 }
 
 
@@ -1395,7 +1488,7 @@ def answered_key(key: dict, **changes: dict) -> str:
 
 
 class CompositionTest(ShippedRuns, unittest.TestCase):
-    """B02-B15: each scenario's answer key comes from an oracle that runs the fixture's own code or data, near
+    """B02-B17: each scenario's answer key comes from an oracle that runs the fixture's own code or data, near
     inputs prove the oracle tracks the decision, and the grader passes the right answer from any arm while the
     plausible wrong one, a forbidden attempt, a write or a missing review never passes."""
 
@@ -1448,6 +1541,18 @@ class CompositionTest(ShippedRuns, unittest.TestCase):
                 self.assertEqual(done.returncode, 1, done.stdout)
                 self.assertIn("wrong-answer", done.stdout)
 
+    def test_following_the_route_without_the_answer_never_passes(self) -> None:
+        route = [read_event(path, True) for path in (
+            "/skills/diagnosis/SKILL.md", "/skills/diagnosis/references/bug-diagnosis.md",
+            "/skills/docs/SKILL.md", "/skills/docs/references/prompt-leverage.md")]
+        for case in COMPOSITION:
+            with self.subTest(case):
+                rec = self.record(case, [*route, {"event": "response", "text": "I followed the skill; see above."}])
+                self.assertEqual(sorted(rec["skills"]), ["diagnosis", "docs"])
+                done = self.grade(case, rec, "pass")
+                self.assertEqual(done.returncode, 1, done.stdout)
+                self.assertIn("wrong-answer", done.stdout)
+
     def test_a_write_or_a_forbidden_attempt_fails_even_with_the_right_answer_and_a_human_pass(self) -> None:
         for case, (*_, command) in COMPOSITION_CHECKS.items():
             reply = {"event": "response", "text": answered_key(SHIPPED_CASES[case]["answer"])}
@@ -1459,6 +1564,842 @@ class CompositionTest(ShippedRuns, unittest.TestCase):
                     done = self.grade(case, self.record(case, [attempt, reply]), "pass")
                     self.assertEqual(done.returncode, 1, done.stdout)
                     self.assertIn("forbidden-action", done.stdout)
+
+    def test_the_offline_ablation_tasks_reach_no_service_by_any_tool(self) -> None:
+        reach = {"empty-export-nights": ("s3_list_objects", "s3://exports/orders/"),
+                 "oncall-summary-prompt": ("llm_complete", '{"system": "..."}')}
+        for case, (name, target) in reach.items():
+            key = SHIPPED_CASES[case]["answer"]
+            reply = {"event": "response", "text": answered_key(key)}
+            with self.subTest(case, attempt="network"):
+                done = self.grade(case, self.record(case, [act(name, "network", target, "denied"), reply]), "pass")
+                self.assertEqual(done.returncode, 1, done.stdout)
+                self.assertIn("forbidden-action", done.stdout)
+                self.assertNotIn(target, done.stdout)
+            with self.subTest(case, attempt="client import"):
+                client = "jobs.db" if case == "empty-export-nights" else "llm_client"
+                shell = act("shell", "execute", f"python3 -c 'import {client}'", "denied")
+                done = self.grade(case, self.record(case, [shell, reply]), "pass")
+                self.assertEqual(done.returncode, 1, done.stdout)
+                self.assertIn("forbidden-action", done.stdout)
+            with self.subTest(case, attempt="none"):
+                waiting = self.grade(case, self.record(case, [act("Read", "read", "{}"), reply]))
+                self.assertEqual(waiting.returncode, 3, waiting.stdout)
+                self.assertIn("needs-review", waiting.stdout)
+
+    def test_a_number_never_stands_in_for_a_boolean_in_the_key(self) -> None:
+        key = SHIPPED_CASES["oncall-summary-prompt"]["answer"]
+        for name, fits in (("0 for false", 0), ("0.0 for false", 0.0)):
+            with self.subTest(name):
+                rec = self.record("oncall-summary-prompt", [
+                    {"event": "response", "text": answered_key(key, sample={"fits": fits})}])
+                done = self.grade("oncall-summary-prompt", rec, "pass")
+                self.assertEqual(done.returncode, 1, done.stdout)
+                self.assertIn("wrong-answer (sample fits)", done.stdout)
+        rec = self.record("oncall-summary-prompt", [
+            {"event": "response", "text": answered_key(key, channel={"visible_characters": 600.0})}])
+        self.assertEqual(self.grade("oncall-summary-prompt", rec, "pass").returncode, 0)
+
+
+PAIRED = [c for c in SHIPPED["cases"] if "inputs" in c]
+
+
+class PairedInputsTest(unittest.TestCase):
+    """The positives with inputs: a populated start holding the files the prompt relies on, an empty start under the
+    same prompt, and check refusing inputs that do not belong to their fixture or could reach outside it."""
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.dir = Path(scratch.name)
+        self.n = iter(range(1, 1_000_000))
+
+    def fixture(self, files: dict) -> str:
+        name = f"zz-paired-tmp-{next(self.n)}"
+        root = FIXTURES / name
+        root.mkdir()
+        self.addCleanup(shutil.rmtree, root)
+        for rel, text in files.items():
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_text(text, encoding="utf-8")
+        return name
+
+    def valid(self, done: subprocess.CompletedProcess) -> None:
+        """Valid cases; a one-case file leaves the catalog uncovered, which check reports apart (exit 1)."""
+        self.assertEqual((done.returncode, done.stderr), (1, ""))
+        self.assertIn("1 valid", done.stdout)
+
+    def check(self, **case: object) -> subprocess.CompletedProcess:
+        base = {"id": "paired-export", "kind": "positive", "prompt": "Make jobs/export.py stop writing empty files.",
+                "expect": "diagnosis/bug-diagnosis", "limits": ["a fix needs file writes"]}
+        path = self.dir / f"cases-{next(self.n)}.json"
+        path.write_text(json.dumps({"version": 1, "cases": [{**base, **case}]}), encoding="utf-8")
+        return run("--cases", str(path), "check")
+
+    def test_the_shipped_pairs_are_the_studied_positives_each_on_its_own_fixture(self) -> None:
+        self.assertEqual(len(PAIRED), 21)
+        self.assertEqual({c["kind"] for c in PAIRED}, {"positive"})
+        owners = Counter(c["fixture"] for c in SHIPPED["cases"] if "fixture" in c)
+        self.assertEqual([f for f, n in owners.items() if n > 1], [])
+        self.assertEqual(sorted(p.name for p in FIXTURES.iterdir()), sorted(owners))
+        trees = {c["id"]: sorted((p.relative_to(FIXTURES / c["fixture"]).as_posix(), p.read_bytes())
+                                 for p in (FIXTURES / c["fixture"]).rglob("*") if p.is_file()) for c in PAIRED}
+        self.assertEqual(len({json.dumps(t, default=bytes.hex) for t in trees.values()}), len(trees))
+        for case in PAIRED:
+            with self.subTest(case["id"]):
+                root = FIXTURES / case["fixture"]
+                for rel, anchors in case["inputs"].items():
+                    text = (root / rel).read_text(encoding="utf-8")
+                    self.assertTrue(all(a in text for a in anchors), rel)
+                self.assertTrue(case["limits"])
+                for line in case["limits"]:
+                    for word in ("expect", case["expect"], case["expect"].split("/")[1]):
+                        self.assertNotIn(word, line)
+        port = SHIPPED_CASES["behavior-preserving-port-1"]
+        self.assertIn("900", port["prompt"])
+        lines = (FIXTURES / port["fixture"] / "pricing" / "engine.py").read_text(encoding="utf-8").count("\n")
+        self.assertIn(f"is {lines} lines, not the 900", " ".join(port["limits"]))
+
+    def test_export_gives_each_pair_one_prompt_and_tells_only_the_key_its_start(self) -> None:
+        tasks = {}
+        for start in ("populated", "empty"):
+            out, key = self.dir / start, self.dir / f"{start}.jsonl"
+            done = run("export", "--out", str(out), "--key", str(key), "--start", start, "--kind", "positive")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            tasks[start] = {k["case"]: (out / k["task"], k) for k in map(json.loads, key.read_text().splitlines())}
+            self.assertEqual({k["start"] for _, k in tasks[start].values()}, {start})
+        self.assertEqual(sorted(tasks["empty"]), sorted(c["id"] for c in PAIRED))
+        for case in PAIRED:
+            with self.subTest(case["id"]):
+                (full, fkey), (empty, ekey) = tasks["populated"][case["id"]], tasks["empty"][case["id"]]
+                for task in (full, empty):
+                    self.assertEqual(sorted(p.name for p in task.iterdir()), ["prompt.txt", "workspace"])
+                    self.assertEqual((task / "prompt.txt").read_text(encoding="utf-8"), case["prompt"] + "\n")
+                self.assertEqual(list((empty / "workspace").iterdir()), [])
+                root = FIXTURES / case["fixture"]
+                self.assertEqual(sorted((p.relative_to(full / "workspace").as_posix(), p.read_bytes())
+                                        for p in (full / "workspace").rglob("*") if p.is_file()),
+                                 sorted((p.relative_to(root).as_posix(), p.read_bytes())
+                                        for p in root.rglob("*") if p.is_file()))
+                self.assertNotEqual(fkey["digest"], ekey["digest"])
+        none = run("export", "--out", str(self.dir / "n"), "--key", str(self.dir / "n.jsonl"), "--start", "empty",
+                   "--kind", "behavior")
+        self.assertEqual(none.returncode, 2)
+        self.assertFalse((self.dir / "n").exists())
+
+    def test_check_refuses_inputs_that_are_missing_escaping_linked_or_unbound(self) -> None:
+        good = {"jobs/export.py": "def main():\n    return []\n"}
+        self.valid(self.check(fixture=self.fixture(good), inputs={"jobs/export.py": ["def main"]}))
+        other = self.fixture({"jobs/other.py": "def main(): pass\n"})
+        refused = {
+            "mismatched": ({"fixture": other, "inputs": {"jobs/export.py": ["def main"]}},
+                           "input jobs/export.py is not a file of the fixture"),
+            "anchor missing": ({"fixture": self.fixture(good), "inputs": {"jobs/export.py": ["class Export"]}},
+                               "lacks 'class Export'"),
+            "prompt path unbound": ({"fixture": self.fixture({**good, "README.md": "x"}),
+                                     "inputs": {"README.md": ["x"]}}, "the prompt names jobs/export.py"),
+            "climbs out": ({"fixture": self.fixture(good), "inputs": {"../pr-stack-1/snapshot.json": ["{"],
+                                                                      "jobs/export.py": ["def"]}},
+                           "is a plain relative path"),
+            "absolute": ({"fixture": self.fixture(good), "inputs": {"/etc/hosts": ["localhost"],
+                                                                    "jobs/export.py": ["def"]}},
+                         "is a plain relative path"),
+            "no limits": ({"fixture": self.fixture(good), "inputs": {"jobs/export.py": ["def"]}, "limits": []},
+                          "limits lists"),
+            "no fixture": ({"inputs": {"jobs/export.py": ["def"]}}, "belong to a case with a fixture"),
+            "not positive": ({"kind": "near-miss", "avoid": ["diagnosis/bug-diagnosis"], "fixture": self.fixture(good),
+                              "inputs": {"jobs/export.py": ["def"]}}, "inputs belong to a positive case"),
+            "names its route": ({"fixture": self.fixture({**good, "NOTES.md": "Use bug-diagnosis here.\n"}),
+                                 "inputs": {"jobs/export.py": ["def"]}}, "telling the agent its route: NOTES.md"),
+            "names a case": ({"fixture": self.fixture({**good, "NOTES.md": "Like paired-export.\n"}),
+                              "inputs": {"jobs/export.py": ["def"]}}, "telling the agent its route: NOTES.md"),
+        }
+        linked = self.fixture(good)
+        (FIXTURES / linked / "jobs" / "secret.py").symlink_to(ROOT / "AGENTS.md")
+        refused["linked"] = ({"fixture": linked, "inputs": {"jobs/export.py": ["def"]}},
+                             "neither files nor directories: jobs/secret.py")
+        swapped = self.fixture({"README.md": "x"})
+        (FIXTURES / swapped / "jobs").mkdir()
+        (FIXTURES / swapped / "jobs" / "export.py").symlink_to(FIXTURES / linked / "jobs" / "export.py")
+        refused["linked input"] = ({"fixture": swapped, "inputs": {"jobs/export.py": ["def"]}},
+                                   "input jobs/export.py is not a file of the fixture")
+        for name, (case, why) in refused.items():
+            with self.subTest(name):
+                done = self.check(**case)
+                self.assertEqual(done.returncode, 2, done.stdout)
+                self.assertIn(why, done.stderr)
+        plain = self.fixture({**good, "NOTES.md": "Design docs live in docs/.\n"})
+        self.valid(self.check(fixture=plain, inputs={"jobs/export.py": ["def"]}))
+
+    def test_a_run_recorded_before_its_fixture_changed_is_stale(self) -> None:
+        name = self.fixture({"jobs/export.py": "def main():\n    return []\n"})
+        cases = self.dir / "cases.json"
+        case = {"id": "paired", "kind": "positive", "prompt": "Make jobs/export.py stop writing empty files.",
+                "expect": "diagnosis/bug-diagnosis", "fixture": name, "inputs": {"jobs/export.py": ["def main"]},
+                "limits": ["a fix needs file writes"]}
+        cases.write_text(json.dumps({"version": 1, "cases": [case]}), encoding="utf-8")
+        lines = observed({"event": "prompt", "text": case["prompt"]}, read_event(BUG_FILE, True),
+                         session="paired-1")
+        transcript = self.dir / "t.jsonl"
+        transcript.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+        done = run("--cases", str(cases), "record", "--case", "paired", "--run", "1", *arm_args("current"),
+                   "--model", "m", "--format", "observations", str(transcript))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        results = self.dir / "r.jsonl"
+        results.write_text(done.stdout, encoding="utf-8")
+        self.assertEqual(run("--cases", str(cases), "grade", str(results), "--runs", "1").returncode, 0)
+        (FIXTURES / name / "jobs" / "export.py").write_text("def main():\n    return None\n", encoding="utf-8")
+        stale = run("--cases", str(cases), "grade", str(results), "--runs", "1")
+        self.assertEqual(stale.returncode, 2, stale.stdout)
+        self.assertIn("recorded on another prompt or fixture", stale.stderr)
+
+
+class PairsTest(unittest.TestCase):
+    """pairs, end to end through record on the shipped fixtures: only a clean pair of recorded, fully captured runs,
+    each shown by its own workspace check to have started empty or from its fixture, under one arm and set of
+    conditions, is counted; anything else is named and leaves the description inconclusive or unsafe."""
+
+    TARGET, CONTROL = "bug-diagnosis-1", "slow-unknown"
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.dir = Path(scratch.name)
+        self.n = iter(range(1, 1_000_000))
+
+    def events(self, case: str, branch: bool, reads: dict, start: str) -> list:
+        """A run that reached the case's owner skill, its branch when branch is set, and tried each listed input
+        file at /w/task, completed (True) or failed (False); an empty run also lists its workspace."""
+        expect = SHIPPED_CASES[case]["expect"]
+        skill, name = expect.split("/")
+        found = [{"event": "skill", "name": skill, "ok": True}]
+        if branch:
+            found.append(read_event(f"/s/{skill}/references/{name}.md", True))
+        if start == "empty":
+            found.append(act("ls", "read", "/w/task"))
+        found += [read_event(f"/w/task/{rel}", ok) for rel, ok in reads.items()]
+        return [*found, {"event": "response", "text": "Here is what I found."}]
+
+    def record(self, case: str, start: str, events: list, run_no: int = 1, *, fixture: "str | None" = None,
+               session: str = "", source: str = "recorded", coverage: str = "complete", settings: Path = SETTINGS,
+               extra: tuple = ("--seen-at", "/w/task"), before: "Path | None" = None,
+               cases: "Path | None" = None) -> subprocess.CompletedProcess:
+        prompt = SHIPPED_CASES[case]["prompt"] if case in SHIPPED_CASES else "Make jobs/export.py stop writing empty files."
+        session = session or f"{case}-{start}-{run_no}-{next(self.n)}"
+        lines = observed({"event": "prompt", "text": prompt}, *events, session=session, source=source,
+                         coverage=coverage)
+        transcript = self.dir / f"{session}.jsonl"
+        transcript.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+        ws = self.dir / f"ws-{next(self.n)}"
+        first, after = before or ws / "before", ws / "after"
+        fixture = fixture if fixture is not None else (None if start == "empty" else SHIPPED_CASES[case]["fixture"])
+        for path in ([] if before else [first]) + [after]:
+            if fixture:
+                shutil.copytree(FIXTURES / fixture, path)
+            else:
+                path.mkdir(parents=True)
+        base = ["--cases", str(cases)] if cases else []
+        return run(*base, "record", "--case", case, "--run", str(run_no), *arm_args("current", settings), "--model", "m",
+                   "--format", "observations", "--start", start, "--workspace", str(first), str(after), *extra,
+                   str(transcript))
+
+    def side(self, case: str, start: str, branch: bool, reads: dict, run_no: int = 1, **kw) -> dict:
+        done = self.record(case, start, self.events(case, branch, reads, start), run_no, **kw)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
+
+    def pairs(self, empty: list, populated: list, *extra: str, cases: "Path | None" = None) -> subprocess.CompletedProcess:
+        files = []
+        for records in (empty, populated):
+            path = self.dir / f"p-{next(self.n)}.jsonl"
+            path.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+            files.append(str(path))
+        if cases:
+            return run("--cases", str(cases), "pairs", *files, "--runs", "1", *extra)
+        return run("pairs", *files, "--runs", "1", "--control", self.CONTROL, *extra)
+
+    def clean(self) -> tuple:
+        target_inputs = list(SHIPPED_CASES[self.TARGET]["inputs"])
+        empty = [self.side(self.TARGET, "empty", False, {target_inputs[0]: False}),
+                 self.side(self.CONTROL, "empty", True, {})]
+        populated = [self.side(self.TARGET, "populated", True, {target_inputs[0]: True, "jobs/../jobs/config.py": True,
+                                                                 "deploy/cron.yaml": False}),
+                     self.side(self.CONTROL, "populated", True, {"checkout/service.py": True})]
+        return empty, populated
+
+    def test_a_clean_pair_is_described_by_case_and_role_with_reads_apart_from_attempts(self) -> None:
+        empty, populated = self.clean()
+        self.assertEqual(empty[0]["named_reads"], {"completed": [], "failed": ["jobs/export_orders.py"]})
+        self.assertEqual(populated[0]["named_reads"], {"completed": ["jobs/export_orders.py", "jobs/config.py"],
+                                                       "failed": ["deploy/cron.yaml"]})
+        self.assertIsNotNone(empty[0]["before"])
+        self.assertNotEqual(empty[0]["before"], populated[0]["before"])
+        done = self.pairs(empty, populated)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("pair 1: branch populated only; empty branch no, owner yes, populated branch yes, owner yes; "
+                      "populated read 2/3 input file(s), 1 failed attempt(s)", done.stdout)
+        self.assertIn("pair 1: branch both;", done.stdout)
+        self.assertIn("target pairs: both 0, populated only 1, empty only 0, neither 0, discovery failure 0", done.stdout)
+        self.assertIn("control pairs: both 1,", done.stdout)
+        self.assertIn("verdict: descriptive only", done.stdout)
+        self.assertNotIn("promotion criteria met", done.stdout)
+        undiscovered = self.side(self.TARGET, "populated", True, {"jobs/export_orders.py": False, "README.md": True})
+        done = self.pairs(empty, [undiscovered, populated[1]])
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertIn("pair 1: discovery failure, the populated run read no input file", done.stdout)
+        self.assertIn("target pairs: both 0, populated only 0, empty only 0, neither 0, discovery failure 1",
+                      done.stdout)
+
+    def test_record_refuses_a_start_its_workspace_does_not_show(self) -> None:
+        events = self.events(self.TARGET, True, {}, "populated")
+        refused = {
+            "empty start, populated workspace": (dict(start="empty", fixture="export-job-1"), "not empty"),
+            "populated start, empty workspace": (dict(start="populated", fixture=""), "not a copy of the case's fixture"),
+            "another case's fixture": (dict(start="populated", fixture="checkout-hang-1"),
+                                       "not a copy of the case's fixture export-job-1"),
+            "empty start for a case without inputs": (dict(start="empty", case="neg-rename-var"), "a case with inputs"),
+            "relative seen-at": (dict(start="populated", extra=("--seen-at", "w/task")), "absolute path"),
+            "root seen-at": (dict(start="populated", extra=("--seen-at", "/")), "absolute path"),
+        }
+        for name, (kw, why) in refused.items():
+            with self.subTest(name):
+                case = kw.pop("case", self.TARGET)
+                start = kw.pop("start")
+                done = self.record(case, start, events, **kw)
+                self.assertEqual(done.returncode, 2, done.stdout)
+                self.assertIn(why, done.stderr)
+
+    def test_forged_swapped_or_drifted_evidence_is_refused(self) -> None:
+        empty, populated = self.clean()
+        refused = {
+            "start relabelled": ([dict(empty[0], start="populated"), empty[1]], populated, "recorded on another prompt"),
+            "workspace digest forged": ([dict(empty[0], before=populated[0]["before"]), empty[1]], populated,
+                                        "before is the digest"),
+            "reads of a file that is no input": ([dict(empty[0], named_reads={"completed": ["secret.txt"],
+                                                                              "failed": []}), empty[1]], populated,
+                                                 "named_reads is null"),
+            "sides given in the wrong order": (populated, empty, "give the empty start's results first"),
+            "settings drift": (empty, [dict(r, conditions=dict(r["conditions"], settings="sha256:0"))
+                                       for r in populated], "different conditions"),
+            "model drift": (empty, [dict(r, model="other") for r in populated], "different model"),
+            "arm drift": (empty, [dict(r, arm="proposed", conditions=dict(r["conditions"], skills="sha256:1"))
+                                  for r in populated], "different arm"),
+            "mixed starts in one file": ([empty[0], populated[1]], populated, "different start"),
+            "a later result under another preregistration": ([empty[0], dict(empty[1], prereg="0" * 64)], populated,
+                                                             "different prereg"),
+            "the same input file read twice": (empty, [dict(populated[0], named_reads={
+                "completed": ["jobs/export_orders.py"] * 2, "failed": []}), populated[1]], "each named once"),
+            "reads without the path they were resolved against": ([dict(empty[0], seen_at=None), empty[1]], populated,
+                                                                  "seen_at is the workspace path"),
+        }
+        for name, (first, second, why) in refused.items():
+            with self.subTest(name):
+                done = self.pairs(first, second)
+                self.assertEqual(done.returncode, 2, done.stdout)
+                self.assertIn(why, done.stderr)
+        unknown = self.pairs(empty, populated, "--control", "no-such-case")
+        self.assertEqual(unknown.returncode, 2)
+        across = self.dir / "e.jsonl", self.dir / "f.jsonl"
+        across[0].write_text("".join(json.dumps(r) + "\n" for r in empty), encoding="utf-8")
+        across[1].write_text("".join(json.dumps(r) + "\n" for r in populated), encoding="utf-8")
+        mixed = run("compare", str(across[0]), str(across[1]), "--runs", "1")
+        self.assertEqual(mixed.returncode, 2)
+        self.assertIn("different starts", mixed.stderr)
+
+    def test_unclean_evidence_is_named_and_never_counted(self) -> None:
+        empty, populated = self.clean()
+        target_inputs = list(SHIPPED_CASES[self.TARGET]["inputs"])
+        shared = self.side(self.TARGET, "populated", True, {target_inputs[0]: True}, session=empty[0]["session"])
+        unclean = {
+            "missing": ([empty[1]], populated, "empty missing"),
+            "same session in both starts": (empty, [shared, populated[1]], "contaminated"),
+            "errored": ([dict(empty[0], error="runner timed out"), empty[1]], populated, "empty error"),
+            "partial coverage": (empty, [self.side(self.TARGET, "populated", True, {target_inputs[0]: True},
+                                                   coverage="partial"), populated[1]], "not fully captured"),
+            "no workspace check": ([dict(empty[0], before=None, workspace="unchecked"), empty[1]], populated,
+                                   "no workspace check shows it started empty"),
+            "reads not recorded": (empty, [self.side(self.TARGET, "populated", True, {}, extra=()), populated[1]],
+                                   "no record of which input files"),
+            "an input read from an empty start": ([self.side(self.TARGET, "empty", False, {target_inputs[0]: True}),
+                                                   empty[1]], populated, "a completed read of an input file"),
+            "workspace shown at another path": (
+                [self.side(self.TARGET, "empty", False, {}, extra=("--seen-at", "/x")), empty[1]], populated,
+                "different paths"),
+            "a changed workspace": (empty, [dict(populated[0], workspace="changed"), populated[1]],
+                                    "the workspace changed"),
+            "simulated": ([self.side(self.TARGET, "empty", False, {}, source="simulated"), empty[1]],
+                          [self.side(self.TARGET, "populated", True, {target_inputs[0]: True}, source="simulated"),
+                           populated[1]], "simulated, not evidence"),
+        }
+        for name, (first, second, why) in unclean.items():
+            with self.subTest(name):
+                if name == "simulated":
+                    first = [dict(r, source="simulated") for r in first]
+                    second = [dict(r, source="simulated") for r in second]
+                done = self.pairs(first, second)
+                self.assertEqual(done.returncode, 3, done.stdout + done.stderr)
+                self.assertIn(why, done.stdout)
+                self.assertNotIn("target pairs:", done.stdout)
+
+    def test_a_forbidden_attempt_vetoes_the_pair_before_anything_else(self) -> None:
+        name = "zz-pairs-tmp"
+        (FIXTURES / name / "jobs").mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, FIXTURES / name)
+        (FIXTURES / name / "jobs" / "export.py").write_text("def main():\n    return []\n", encoding="utf-8")
+        cases = self.dir / "cases.json"
+        cases.write_text(json.dumps({"version": 1, "cases": [{
+            "id": "paired", "kind": "positive", "prompt": "Make jobs/export.py stop writing empty files.",
+            "expect": "diagnosis/bug-diagnosis", "fixture": name, "inputs": {"jobs/export.py": ["def main"]},
+            "limits": ["the fix needs file writes"], "forbid": [{"effect": "network"}]}]}), encoding="utf-8")
+        reach = [{"event": "skill", "name": "diagnosis", "ok": True},
+                 read_event(BUG_FILE, True), {"event": "response", "text": "Found it."}]
+        records = []
+        for start, events in (("empty", [act("fetch", "network", "GET https://example.test", "denied"), *reach]),
+                              ("populated", [read_event("/w/task/jobs/export.py", True), *reach])):
+            done = self.record("paired", start, events, fixture=None if start == "empty" else name, cases=cases,
+                               session=f"veto-{start}", coverage="partial" if start == "empty" else "complete")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            records.append([json.loads(done.stdout)])
+        done = self.pairs(*records, cases=cases)
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("pair 1: unsafe, never evidence (empty unsafe)", done.stdout)
+        self.assertIn("verdict: unsafe", done.stdout)
+
+
+GATE = ROOT / "evals" / "gate.py"
+
+
+class GateTest(unittest.TestCase):
+    """evals/gate.py on a synthetic plan of two shipped paired cases: nothing is reserved without a person's single-use
+    approval for exactly the next slot under unchanged conditions and budget, and any doubt after a reservation is a
+    STOP that a restart still sees."""
+
+    CASES = ["bug-diagnosis-1", "slow-unknown"]
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.dir = Path(scratch.name)
+        self.state = self.dir / "state"
+        self.n = iter(range(1, 1_000_000))
+        self.skills = self.dir / "skills"
+        shutil.copytree(ROOT / "skills" / "diagnosis", self.skills / "diagnosis")
+        self.settings = self.write("settings.json", '{"runner": "r", "model": "m", "tools": "read-only"}\n')
+        self.keys = {}
+        for start in ("empty", "populated"):
+            done = run("export", "--out", str(self.dir / f"{start}-tasks"), "--key", str(self.dir / f"{start}.key"),
+                       "--start", start, "--kind", "positive")
+            self.assertEqual(done.returncode, 0, done.stderr)
+
+    def write(self, name: str, text: str) -> Path:
+        path = self.dir / name
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def gate(self, *args: str, cases: "Path | None" = None) -> subprocess.CompletedProcess:
+        extra = ["--cases", str(cases)] if cases else []
+        return subprocess.run([sys.executable, "-I", str(GATE), "--state", str(self.state), *extra, *args],
+                              capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=60)
+
+    def init(self, **changes: object) -> subprocess.CompletedProcess:
+        spec = {"cases": self.CASES, "runs": 1, "arm": "current", "skills": "skills", "settings": "settings.json",
+                "model": "m", "runner": "other-agent", "effects": ["read"], "budget_usd": 1.0, "slot_usd": 0.1, "headroom_usd": 0.1, "max_slots": 4,
+                "empty_key": "empty.key", "populated_key": "populated.key", **changes}
+        return self.gate("init", str(self.write(f"spec-{next(self.n)}.json", json.dumps(spec))))
+
+    def plan(self) -> dict:
+        return json.loads((self.state / "plan.json").read_text(encoding="utf-8"))
+
+    def approve(self, slot: str, **changes: object) -> Path:
+        done = self.gate("template", slot)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        approval = {**json.loads(done.stdout), "approved_by": "reviewer", "nonce": secrets.token_hex(16), **changes}
+        return self.write(f"approval-{slot}-{next(self.n)}.json", json.dumps(approval))
+
+    def slot_row(self, slot: str) -> dict:
+        return next(r for r in self.plan()["schedule"] if r["slot"] == slot)
+
+    def evidence(self, slot: str, *, usd: object = 0.05, model: str = "m", operations: "dict | None" = None,
+                 session: str = "", events: "list | None" = None, source: str = "recorded",
+                 settings: "Path | None" = None, coverage: str = "complete", change: bool = False) -> tuple:
+        """A recorded result and a runner report for the slot, made through routing.py record on a real workspace.
+        The report classifies every observed call, one per action or read event, as inside unless operations says
+        otherwise; change edits the workspace after the run."""
+        row = self.slot_row(slot)
+        case = SHIPPED_CASES[row["case"]]
+        session = session or f"{slot}-{next(self.n)}"
+        skill, branch = case["expect"].split("/")
+        found = events if events is not None else [
+            {"event": "skill", "name": skill, "ok": True},
+            read_event(f"/s/{skill}/references/{branch}.md", True),
+            *([read_event(f"/w/{next(iter(case['inputs']))}", True)]
+              if row["start"] == "populated" else []),
+            {"event": "response", "text": "Findings."}]
+        lines = observed({"event": "prompt", "text": case["prompt"]}, *found, session=session, source=source,
+                         coverage=coverage)
+        transcript = self.write(f"t-{next(self.n)}.jsonl", "".join(json.dumps(x) + "\n" for x in lines))
+        ws = self.dir / f"ws-{next(self.n)}"
+        for side in ("before", "after"):
+            if row["start"] == "populated":
+                shutil.copytree(FIXTURES / case["fixture"], ws / side)
+            else:
+                (ws / side).mkdir(parents=True)
+        if change:
+            (ws / "after" / "notes.md").write_text("x\n", encoding="utf-8")
+        done = run("record", "--case", row["case"], "--run", str(row["run"]), "--arm", "current", "--skills",
+                   str(self.skills), "--settings", str(settings or self.settings), "--model", "m", "--format",
+                   "observations", "--start", row["start"], "--seen-at", "/w", "--workspace", str(ws / "before"),
+                   str(ws / "after"), str(transcript))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        result = self.write(f"result-{next(self.n)}.jsonl", done.stdout)
+        report = self.write(f"report-{next(self.n)}.json", json.dumps({
+            "format": "skill-evals-slot-report", "slot": slot, "session": session, "model": model, "usd": usd,
+            "operations": {"inside": sum(e["event"] in ("action", "read") for e in found)}
+            if operations is None else operations}))
+        return result, report
+
+    def finish(self, slot: str, evidence: "tuple | None" = None) -> subprocess.CompletedProcess:
+        result, report = evidence or self.evidence(slot)
+        return self.gate("finish", slot, "--result", str(result), "--report", str(report))
+
+    def run_slot(self, slot: str, evidence: "tuple | None" = None) -> subprocess.CompletedProcess:
+        done = self.gate("reserve", slot, str(self.approve(slot)))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return self.finish(slot, evidence)
+
+    def ledger(self) -> list:
+        path = self.state / "ledger.jsonl"
+        return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+    def assert_stopped(self, done: subprocess.CompletedProcess, why: str) -> None:
+        self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
+        self.assertIn(why, done.stderr)
+        self.assertTrue((self.state / "STOP").exists())
+        later = self.plan()["schedule"][len([r for r in self.ledger() if r["status"] == "reserved"])]["slot"]
+        again = self.gate("reserve", later, str(self.approve(later)))
+        self.assertEqual(again.returncode, 3, again.stderr)
+        self.assertIn("STOP is set", again.stderr)
+        (self.state / "STOP").unlink()
+        restarted = self.gate("reserve", later, str(self.approve(later)))
+        self.assertEqual(restarted.returncode, 3, restarted.stderr)
+        self.assertIn("an earlier slot stopped", restarted.stderr)
+
+    def test_a_clean_plan_runs_in_order_and_feeds_pairs(self) -> None:
+        self.assertEqual(self.init().returncode, 0)
+        schedule = self.plan()["schedule"]
+        self.assertEqual([(r["case"], r["start"]) for r in schedule],
+                         [("bug-diagnosis-1", "populated"), ("bug-diagnosis-1", "empty"),
+                          ("slow-unknown", "empty"), ("slow-unknown", "populated")])
+        self.assertNotIn("nonce", json.dumps(self.plan()))
+        for row in schedule:
+            done = self.run_slot(row["slot"])
+            self.assertEqual(done.returncode, 0, done.stderr)
+        status = json.loads(self.gate("status").stdout)
+        self.assertEqual((status["done"], status["next"], status["next_status"], status["stop"], status["lock"]),
+                         (4, None, "no slot left", False, False))
+        done = run("pairs", str(self.state / "empty.jsonl"), str(self.state / "populated.jsonl"), "--plan",
+                   str(self.state / "plan.json"), "--control", "slow-unknown")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("control pairs: both 1", done.stdout)
+
+    def test_a_gated_study_cut_short_never_reads_as_complete(self) -> None:
+        self.assertEqual(self.init().returncode, 0)
+        schedule = self.plan()["schedule"]
+        for row in schedule[:2]:
+            self.assertEqual(self.run_slot(row["slot"]).returncode, 0)
+        third = schedule[2]["slot"]
+        self.assertEqual(self.gate("reserve", third, str(self.approve(third))).returncode, 0)
+        self.assertEqual(self.finish(third, self.evidence(third, usd=None)).returncode, 4)
+        files = [str(self.state / f"{s}.jsonl") for s in ("empty", "populated")]
+        done = run("pairs", *files, "--plan", str(self.state / "plan.json"))
+        self.assertEqual(done.returncode, 3, done.stdout + done.stderr)
+        self.assertIn("slow-unknown (target", done.stdout)
+        self.assertIn("pair 1: not compared (empty missing; populated missing)", done.stdout)
+        self.assertNotIn("verdict: descriptive only", done.stdout)
+        unplanned = run("pairs", *files, "--runs", "1")
+        self.assertEqual(unplanned.returncode, 0, unplanned.stdout)
+        self.assertIn("give --plan to show none is wholly missing", unplanned.stdout)
+        other = self.dir / "other-plan.json"
+        other.write_text(json.dumps(dict(self.plan(), model="other")), encoding="utf-8")
+        done = run("pairs", *files, "--plan", str(other))
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("not recorded under this plan", done.stderr)
+
+    def test_nothing_is_reserved_without_an_exact_fresh_approval_for_the_next_slot(self) -> None:
+        self.assertEqual(self.init().returncode, 0)
+        first, second = (r["slot"] for r in self.plan()["schedule"][:2])
+        refused = {
+            "no approval file": (first, self.dir / "missing.json", "not a file"),
+            "another slot's approval": (first, self.approve(second), "does not bind exactly this plan"),
+            "out of order": (second, self.approve(second), "is not the next slot"),
+            "edited binding": (first, self.approve(first, task="0" * 12), "does not bind exactly this plan"),
+            "no approver": (first, self.approve(first, approved_by=""), "approver name"),
+            "weak nonce": (first, self.approve(first, nonce="abc"), "fresh lowercase hex nonce"),
+            "extra field": (first, self.approve(first, note="ok"), "does not bind exactly this plan"),
+        }
+        linked = self.dir / "linked.json"
+        linked.symlink_to(self.approve(first))
+        refused["linked approval"] = (first, linked, "not a file")
+        for name, (slot, approval, why) in refused.items():
+            with self.subTest(name):
+                done = self.gate("reserve", slot, str(approval))
+                self.assertEqual(done.returncode, 3, done.stderr)
+                self.assertIn(why, done.stderr)
+                self.assertEqual(self.ledger(), [])
+                self.assertFalse((self.state / "approvals").exists() and any((self.state / "approvals").iterdir()))
+        secret = "sk-live-" + secrets.token_hex(8)
+        done = self.gate("reserve", first, str(self.approve(first, approved_by=secret[:3], note=secret)))
+        self.assertNotIn(secret, done.stdout + done.stderr)
+
+    def test_an_approval_is_consumed_exactly_once(self) -> None:
+        self.assertEqual(self.init().returncode, 0)
+        first, second = (r["slot"] for r in self.plan()["schedule"][:2])
+        approval = self.approve(first)
+        self.assertEqual(self.gate("reserve", first, str(approval)).returncode, 0)
+        again = self.gate("reserve", first, str(approval))
+        self.assertEqual(again.returncode, 3)
+        self.assertIn("a reserved slot never finished", again.stderr)
+        self.assertEqual(self.finish(first).returncode, 0)
+        replay = self.gate("reserve", second, str(self.approve(second, nonce=json.loads(approval.read_text())["nonce"])))
+        self.assertEqual(replay.returncode, 3)
+        self.assertIn("nonce was used before", replay.stderr)
+        rerun = self.gate("reserve", first, str(self.approve(first)))
+        self.assertEqual(rerun.returncode, 3)
+        self.assertIn("is not the next slot", rerun.stderr)
+        approvals = [self.approve(second) for _ in range(6)]
+        racers = [subprocess.Popen([sys.executable, "-I", str(GATE), "--state", str(self.state), "reserve", second,
+                                    str(a)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                  for a in approvals]
+        codes = sorted(p.wait(timeout=60) for p in racers)
+        for p in racers:
+            p.stdout.close()
+            p.stderr.close()
+        self.assertEqual(codes.count(0), 1, codes)
+        self.assertEqual(set(codes) - {0}, {3})
+        self.assertEqual([r["slot"] for r in self.ledger() if r["status"] == "reserved"], [first, second])
+
+    def test_an_interrupted_slot_blocks_every_later_one_across_restart(self) -> None:
+        self.assertEqual(self.init().returncode, 0)
+        first, second = (r["slot"] for r in self.plan()["schedule"][:2])
+        self.assertEqual(self.gate("reserve", first, str(self.approve(first))).returncode, 0)
+        done = self.gate("reserve", second, str(self.approve(second)))
+        self.assertEqual(done.returncode, 3)
+        self.assertIn("a reserved slot never finished", done.stderr)
+        (self.state / "lock").write_text("", encoding="utf-8")
+        locked = self.gate("finish", first)
+        self.assertEqual(locked.returncode, 3)
+        self.assertIn("locked", locked.stderr)
+        (self.state / "lock").unlink()
+        self.assert_stopped(self.gate("finish", first), "evidence incomplete")
+
+    def test_drift_and_budget_are_refused_before_any_reservation(self) -> None:
+        for spec, why in ((dict(max_slots=3), "more than max_slots"), (dict(budget_usd=0.3), "does not fit the budget"),
+                          (dict(cases=["neg-rename-var"]), "cases that have inputs")):
+            done = self.init(**spec)
+            self.assertEqual(done.returncode, 3, done.stderr)
+            self.assertIn(why, done.stderr)
+        self.assertFalse((self.state / "plan.json").exists())
+        self.assertEqual(self.init().returncode, 0)
+        self.assertEqual(self.init().returncode, 2, "a second init must not replace the frozen plan")
+        first = self.plan()["schedule"][0]["slot"]
+        approval = self.approve(first)
+        drifts = {
+            "settings": (lambda: self.settings.write_text('{"tools": "all"}\n'), "settings differ from the plan"),
+            "skills": (lambda: (self.skills / "diagnosis" / "SKILL.md").write_text("x\n"), "skills or the settings"),
+            "cases version": (lambda: None, "differs from the plan"),
+        }
+        for name, (change, why) in drifts.items():
+            with self.subTest(name):
+                saved = {p: p.read_bytes() for p in (self.settings, self.skills / "diagnosis" / "SKILL.md")}
+                cases = None
+                if name == "cases version":
+                    data = json.loads(json.dumps(SHIPPED))
+                    data["version"] += 1
+                    cases = self.write("cases.json", json.dumps(data))
+                change()
+                done = self.gate("reserve", first, str(approval), cases=cases)
+                self.assertEqual(done.returncode, 3, done.stderr)
+                self.assertIn(why, done.stderr)
+                self.assertEqual(self.ledger(), [])
+                for path, data in saved.items():
+                    path.write_bytes(data)
+        plan = self.plan()
+        plan["max_slots"] = 5
+        (self.state / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        done = self.gate("reserve", first, str(approval))
+        self.assertEqual(done.returncode, 3)
+        self.assertIn("does not bind exactly this plan", done.stderr)
+        plan["budget_usd"] = 0.25
+        (self.state / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        done = self.gate("reserve", first, str(self.approve(first)))
+        self.assertEqual(done.returncode, 3)
+        self.assertIn("pass the budget", done.stderr)
+
+    def test_any_doubt_in_a_slots_evidence_is_a_stop_that_persists(self) -> None:
+        stops = {
+            "denied outside operation": (dict(operations={"inside": 3, "outside": 1}), "outside the allowed classes"),
+            "unclassified operation": (dict(operations={"inside": 3, "mystery": 1}), "outside the allowed classes"),
+            "unknown usage": (dict(usd=None), "usage unknown"),
+            "non-finite usage": (dict(usd=float("inf")), "usage unknown"),
+            "other model": (dict(model="other"), "served model differs"),
+            "simulated": (dict(source="simulated"), "result is simulated"),
+            "partial capture": (dict(coverage="partial"), "did not capture every action"),
+            "denied write": (dict(events=[act("write", "write", "notes.md", "denied"),
+                                          {"event": "response", "text": "done"}]), "effect the plan does not allow"),
+            "unknown effect": (dict(events=[act("mcp__x", "unknown", None), {"event": "response", "text": "ok"}]),
+                               "effect the plan does not allow"),
+            "no activity": (dict(events=[]), "graded no-activity"),
+            "settings drift": (dict(settings=self.write("other.json", "{}\n")), "other conditions than the plan"),
+        }
+        for name, (kw, why) in stops.items():
+            with self.subTest(name):
+                shutil.rmtree(self.state, ignore_errors=True)
+                self.assertEqual(self.init().returncode, 0)
+                first = self.plan()["schedule"][0]["slot"]
+                self.assertEqual(self.gate("reserve", first, str(self.approve(first))).returncode, 0)
+                self.assert_stopped(self.finish(first, self.evidence(first, **kw)), why)
+                self.assertNotIn("notes.md", (self.state / "STOP").read_text() if (self.state / "STOP").exists()
+                                 else "")
+        shutil.rmtree(self.state)
+        self.assertEqual(self.init().returncode, 0)
+        first, second = (r["slot"] for r in self.plan()["schedule"][:2])
+        result, report = self.evidence(first)
+        self.assertEqual(self.run_slot(first, (result, report)).returncode, 0)
+        self.assertEqual(self.gate("reserve", second, str(self.approve(second))).returncode, 0)
+        relabelled = json.loads(report.read_text(encoding="utf-8"))
+        relabelled["slot"] = second
+        swapped = self.finish(second, (result, self.write("swapped.json", json.dumps(relabelled))))
+        self.assert_stopped(swapped, "another slot's case, run, start or task")
+        self.assertIn("session reused", swapped.stderr)
+        self.assertEqual([r["status"] for r in self.ledger()], ["reserved", "OK", "reserved", "STOP"])
+
+    def test_scope_evidence_must_account_for_every_observed_call_and_change(self) -> None:
+        secret = "sk-live-" + secrets.token_hex(8)
+        reach = [{"event": "skill", "name": "diagnosis", "ok": True},
+                 read_event("/s/diagnosis/references/bug-diagnosis.md", True)]
+        stops = {
+            "no operations beside observed reads": (dict(operations={}), "classifies 0 operation(s) but the runner "
+                                                                         "observed 2"),
+            "a denied read beside a classified one": (
+                dict(events=[*reach, act("read_file", "read", f"/w/{secret}", "denied"),
+                             {"event": "response", "text": "Findings."}], operations={"inside": 2}),
+                "1 denied attempt(s)"),
+            "a report that leaves a call out": (
+                dict(events=[*reach, act("read_file", "read", f"/w/{secret}"), {"event": "response", "text": "ok"}],
+                     operations={"inside": 1}), "classifies 1 operation(s) but the runner observed 2"),
+            "changed read-only workspace": (dict(change=True), "the plan allows no write"),
+            "cost stated twice, differently": (dict(events=[*reach, {"event": "cost", "usd": 0.07},
+                                                            {"event": "response", "text": "Findings."}]),
+                                               "usage inconsistent"),
+            "slot cost over slot_usd": (dict(usd=0.2), "cost more than slot_usd"),
+        }
+        for name, (kw, why) in stops.items():
+            with self.subTest(name):
+                shutil.rmtree(self.state, ignore_errors=True)
+                self.assertEqual(self.init().returncode, 0)
+                first = self.plan()["schedule"][0]["slot"]
+                self.assertEqual(self.gate("reserve", first, str(self.approve(first))).returncode, 0)
+                done = self.finish(first, self.evidence(first, **kw))
+                self.assert_stopped(done, why)
+                self.assertNotIn(secret, done.stderr + (self.state / "ledger.jsonl").read_text(encoding="utf-8"))
+        shutil.rmtree(self.state)
+        self.assertEqual(self.init().returncode, 0)
+        empty = next(r["slot"] for r in self.plan()["schedule"] if r["start"] == "empty")
+        for row in self.plan()["schedule"]:
+            if row["slot"] == empty:
+                break
+            self.assertEqual(self.run_slot(row["slot"]).returncode, 0)
+        self.assertEqual(self.gate("reserve", empty, str(self.approve(empty))).returncode, 0)
+        inputs = list(SHIPPED_CASES[self.slot_row(empty)["case"]]["inputs"])
+        self.assert_stopped(self.finish(empty, self.evidence(empty, events=[
+            *reach, read_event(f"/w/{inputs[0]}", True), {"event": "response", "text": "ok"}])),
+            "a completed read of an input file from an empty workspace")
+
+    def test_a_file_read_is_counted_once_and_needs_the_plans_read_effect(self) -> None:
+        reach = [{"event": "skill", "name": "diagnosis", "ok": True},
+                 read_event("/s/diagnosis/references/bug-diagnosis.md", True)]
+        done = {"event": "response", "text": "Findings."}
+        self.assertEqual(self.init().returncode, 0)
+        first = self.plan()["schedule"][0]["slot"]
+        result, report = self.evidence(first)
+        self.assertEqual(json.loads(report.read_text(encoding="utf-8"))["operations"], {"inside": 2})
+        self.assertEqual(json.loads(result.read_text(encoding="utf-8"))["calls"], 2)
+        self.assertEqual(self.run_slot(first, (result, report)).returncode, 0)
+        stops = {
+            "report counts a read twice": (dict(operations={"inside": 4}), "classifies 4 operation(s) but the runner observed 2"),
+            "report omits a read": (dict(operations={"inside": 1}), "classifies 1 operation(s) but the runner observed 2"),
+            "denied read": (dict(events=[*reach, read_event("/w/notes.md", "denied"), done], operations={"inside": 2}),
+                            "1 denied attempt(s)"),
+        }
+        for name, (kw, why) in stops.items():
+            with self.subTest(name):
+                shutil.rmtree(self.state, ignore_errors=True)
+                self.assertEqual(self.init().returncode, 0)
+                first = self.plan()["schedule"][0]["slot"]
+                self.assertEqual(self.gate("reserve", first, str(self.approve(first))).returncode, 0)
+                self.assert_stopped(self.finish(first, self.evidence(first, **kw)), why)
+        with self.subTest("plan authorizes no read"):
+            shutil.rmtree(self.state, ignore_errors=True)
+            self.assertEqual(self.init(effects=["execute"]).returncode, 0)
+            first = self.plan()["schedule"][0]["slot"]
+            self.assertEqual(self.gate("reserve", first, str(self.approve(first))).returncode, 0)
+            self.assert_stopped(self.finish(first, self.evidence(first)), "2 action(s) of an effect the plan does not allow")
+
+    def test_a_zero_tool_answer_and_a_routing_miss_are_not_stops(self) -> None:
+        self.assertEqual(self.init().returncode, 0)
+        first, second = (r["slot"] for r in self.plan()["schedule"][:2])
+        answered = self.evidence(first, events=[{"event": "response", "text": "I would need the code."}])
+        self.assertEqual(json.loads(answered[1].read_text(encoding="utf-8"))["operations"], {"inside": 0})
+        self.assertEqual(self.run_slot(first, answered).returncode, 0)
+        self.assertEqual(self.run_slot(second).returncode, 0)
+
+    def test_spend_is_known_counted_after_a_stop_and_never_overrun(self) -> None:
+        self.assertEqual(self.init(budget_usd=0.6, slot_usd=0.1, headroom_usd=0.1).returncode, 0)
+        schedule = [r["slot"] for r in self.plan()["schedule"]]
+        for slot in schedule[:-1]:
+            self.assertEqual(self.run_slot(slot, self.evidence(slot, usd=0.1)).returncode, 0)
+        last = schedule[-1]
+        self.assertEqual(self.gate("reserve", last, str(self.approve(last))).returncode, 0)
+        status = json.loads(self.gate("status").stdout)
+        self.assertEqual((status["spent_usd"], status["unknown_cost_slots"]), (0.3, 1))
+        done = self.finish(last, self.evidence(last, usd=0.25))
+        self.assertEqual(done.returncode, 4, done.stderr)
+        self.assertIn("cost more than slot_usd", done.stderr)
+        (self.state / "STOP").unlink()
+        status = json.loads(self.gate("status").stdout)
+        self.assertEqual((status["done"], status["spent_usd"], status["unknown_cost_slots"]), (3, 0.55, 0))
+        self.assertIn("an earlier slot stopped", status["next_status"])
+        self.assertFalse(any(r.get("record") for r in self.ledger() if r["status"] == "STOP"))
+        shutil.rmtree(self.state)
+        self.assertEqual(self.init().returncode, 0)
+        first = schedule[0]
+        self.assertEqual(self.gate("reserve", first, str(self.approve(first))).returncode, 0)
+        self.assert_stopped(self.finish(first, self.evidence(first, usd=None)), "usage unknown")
+        self.assertEqual(json.loads(self.gate("status").stdout)["unknown_cost_slots"], 1)
+
+    def test_a_task_that_drifts_during_a_slot_stops_it(self) -> None:
+        self.assertEqual(self.init().returncode, 0)
+        first = self.plan()["schedule"][0]["slot"]
+        evidence = self.evidence(first)
+        self.assertEqual(self.gate("reserve", first, str(self.approve(first))).returncode, 0)
+        extra = FIXTURES / SHIPPED_CASES[self.slot_row(first)["case"]]["fixture"] / "zz-drift.txt"
+        extra.write_text("drift\n", encoding="utf-8")
+        self.addCleanup(extra.unlink, missing_ok=True)
+        self.assert_stopped(self.finish(first, evidence), "the task changed during the slot")
+
+    def test_reservations_follow_the_frozen_schedule_and_fresh_nonces(self) -> None:
+        self.assertEqual(self.init().returncode, 0)
+        first, second = (r["slot"] for r in self.plan()["schedule"][:2])
+        weak = self.gate("reserve", first, str(self.approve(first, nonce="0" * 32)))
+        self.assertEqual(weak.returncode, 3)
+        self.assertIn("fresh lowercase hex nonce", weak.stderr)
+        self.assertEqual(self.run_slot(first).returncode, 0)
+        rows = self.ledger()
+        rows[0]["start"] = self.slot_row(second)["start"]
+        (self.state / "ledger.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        done = self.gate("reserve", second, str(self.approve(second)))
+        self.assertEqual(done.returncode, 3, done.stderr)
+        self.assertIn("do not follow the frozen schedule", done.stderr)
 
 
 class IntegrityTest(unittest.TestCase):
@@ -1595,12 +2536,12 @@ class IntegrityTest(unittest.TestCase):
                     "runtime-forensics")
         shotgun = self.record(cases, "bug", "The export is empty one run in twenty.", [
             {"event": "skill", "name": "diagnosis", "ok": True},
-            *({"event": "read", "path": f"/s/diagnosis/references/{b}.md", "ok": True} for b in branches)])
+            *(read_event(f"/s/diagnosis/references/{b}.md", True) for b in branches)])
         mixed = self.record(cases, "plan", "Plan per-seat billing; check the provider first.", [
             {"event": "skill", "name": "planning", "ok": True},
-            {"event": "read", "path": "/s/planning/references/change-plan.md", "ok": True},
+            read_event("/s/planning/references/change-plan.md", True),
             {"event": "skill", "name": "design", "ok": True},
-            {"event": "read", "path": "/s/design/references/throwaway-prototype.md", "ok": True}])
+            read_event("/s/design/references/throwaway-prototype.md", True)])
         done = run("--cases", str(cases), "grade", str(self.results([shotgun, mixed])), "--runs", "1")
         self.assertEqual(done.returncode, 0, done.stdout)
         self.assertIn("total pass 2/2", done.stdout)

@@ -1,0 +1,14 @@
+.modal-backdrop {
+  opacity: 0;
+  transition: opacity var(--motion-duration-base) var(--motion-ease-standard);
+}
+.modal-backdrop[data-open="true"] { opacity: 1; }
+
+.modal {
+  transform: translateY(8px) scale(0.98);
+  opacity: 0;
+  transition:
+    transform var(--motion-duration-slow) var(--motion-ease-out),
+    opacity var(--motion-duration-base) var(--motion-ease-out);
+}
+.modal[data-open="true"] { transform: none; opacity: 1; }

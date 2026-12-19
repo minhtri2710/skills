@@ -1,0 +1,1 @@
+ALTER TABLE labels ADD COLUMN format TEXT NOT NULL DEFAULT 'pdf';

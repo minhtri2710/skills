@@ -1,0 +1,10 @@
+.drawer {
+  transform: translateX(100%);
+  transition: transform var(--motion-duration-slow) var(--motion-ease-out);
+  will-change: transform;
+}
+.drawer[data-open="true"] { transform: translateX(0); }
+.drawer[data-closing="true"] {
+  transition-timing-function: var(--motion-ease-in);
+  transition-duration: var(--motion-duration-base);
+}

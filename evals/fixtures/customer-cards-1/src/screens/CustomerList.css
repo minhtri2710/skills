@@ -1,0 +1,5 @@
+.customer-grid { display: grid; grid-template-columns: repeat(4, 240px); gap: 16px; }
+.customer-card { height: 140px; padding: 12px; border: 1px solid #e5e7eb; border-radius: 8px; }
+.name { font-weight: 600; white-space: nowrap; }
+.company, .email { color: #6b7280; }
+.avatar { width: 32px; height: 32px; border-radius: 50%; background: #dbeafe; text-align: center; line-height: 32px; }
