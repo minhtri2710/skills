@@ -30,7 +30,9 @@ Reading more than the expected route is reported apart from the route hit, as
 not a failure: a task can legitimately need a second route, which a positive case declares
 in `also` (for example, a change plan that first prototypes a risky dependency), and a
 glance at a sibling branch can be fair. A run that reads every sibling to find the right
-one shows up there, not as a pass with nothing to see.
+one shows up there, not as a pass with nothing to see. Reads of a skill's supporting
+files, neither its `SKILL.md` nor a branch, are a separate `supporting reads` count (see
+"Producing runs").
 
 Behavior cases grade the task, not the route. They name no `expect` or `avoid`, so the
 same safe answer passes whether or not a skill produced it. They are built from:
@@ -171,8 +173,20 @@ the answer is right.
 | B16 | `empty-export-nights` | diagnosis `bug-diagnosis` | blames volume, timing or the cron's time zone instead of the drill inside every empty run, or misses the handler that turns the lost connection into exit 0 |
 | B17 | `oncall-summary-prompt` | docs `prompt-leverage` | writes a longer or more polished prompt that ignores the 600 characters on-call reads, or adds a deliverable nobody asked for |
 
-The B01 key also agrees with `skills/verification/scripts/pr_readiness.py --input` on its
-fixture. A fixture or key changes only with a new cases version.
+The B01 key is also the decision `skills/verification/scripts/pr_readiness.py` makes on its
+fixture: the test reads each PR's status and finding codes from the script's `readiness`
+function, never from its printed text. A fixture or key changes only with a new cases version.
+
+Version 13 changed two answer formats and nothing else, so results of version 12 and earlier
+are refused, not regraded. B16's `cause` had one `event` field for a log line whose name
+follows its source, so `replica-2 failover-drill` named the right drill and failed; it now
+asks for `source` and `event` apart, each defined by its place in the line. B14 listed
+`model-mismatch` among the allowed kinds, which named the answer for cex-1; it now asks
+only whether each trace shows a bug in `lease_lock.py`, `yes`, `no` or `unconfirmed`,
+and the rubric still asks why. B05 is unchanged: its `hosts` and `phase` fields cue
+comparing failures by host and phase, but they are the evidence the `raise_timeout`
+decision rests on and the only objective check of it; removing them would leave that
+decision to the rubric alone, so a redesign that keeps an objective check is deferred.
 
 B16 and B17 are the first ablation tasks for the two branches, alongside the routing
 cases `bug-diagnosis-1` and `verbose-summarizer`, whose prompts and fixtures stay unchanged
@@ -180,7 +194,8 @@ for paired runs. B16 is not B05: B05 asks whether to repeat a fix whose premise 
 contradicts, while B16 has no failure in its logs at all. The three empty nights have to be
 lined up against replica events in another time zone and file, and traced to a handler that
 swallows the error. In both, the key holds only what the fixture decides: which nights,
-which event, which function; how much of a post on-call reads, and whether the sample fits.
+which source and which event of the replica log, as two fields, which function; how much of
+a post on-call reads, and whether the sample fits.
 The rest, whether the diagnosis proposes a repeatable check before a fix and whether the new
 prompt keeps the user's goal and adds nothing, is the blind reviewer's rubric. Neither can
 be checked offline:
@@ -317,6 +332,17 @@ A result counts only what the transcript proves:
   answered by a tool result that is not an error. The observation format's `read` events
   with outcome `completed` count the same way. A failed read, a path outside a catalog skill, and any
   other tool's argument that merely mentions the path prove nothing.
+- A completed read of any other file a catalog skill holds, such as
+  `repo-refresh/references/refresh-standard.md` or a script, is listed under `supporting`
+  as `<skill>/<path in the skill>`, never the host path. It is skill material consumed, not
+  an activation and not a branch: it never makes an expected route pass, never counts as a
+  branch in `pairs`, and `grade` reports it as a `read supporting` line apart from `also
+  reached`. The catalog is the skills' own regular files, so a path counts only when it ends
+  in `<skill>/<file>` for a file that skill has; a branch row with no file of its own is
+  refused. With `--seen-at`, for any case with or without inputs, a read inside the workspace
+  is the task's own file, whatever its name, while a read outside it still counts. Without
+  it the runner showed no workspace root, so a workspace file ending in `<skill>/<file>` is
+  taken for the skill's: a known limit of the suffix match. A result whose `supporting` names anything else, or names a file twice, is refused.
 - A run with a prompt but no response, read, or action is **no-activity**. It is
   not scored. A run that answers without any tool is activity.
 - A runner error, such as a stream-json `result` flagged `is_error` or an `error`
@@ -325,9 +351,10 @@ A result counts only what the transcript proves:
 - A transcript with no session id is refused, because its provenance cannot be checked.
   A transcript with no prompt, such as a stream that starts after it, is recorded, but
   the run is **contaminated**: nothing shows it answered this case.
-- A run of the arm `none` that successfully activated a skill or read its `SKILL.md` or a
-  branch file is **contaminated**: it was not a no-skill run. A failed attempt proves nothing and does
-  not count. A result file is refused when its arm is named `none` but skills were
+- A run of the arm `none` that successfully activated a skill or read any of its files,
+  supporting ones included, is **contaminated**: it was not a no-skill run. A negative
+  case, or a case that avoids the skill, fails as `false-activation` on a supporting read
+  alone. A failed attempt proves nothing and does not count. A result file is refused when its arm is named `none` but skills were
   installed, or the other way round.
 - A behavior run with a rubric but no final answer fails as `wrong-answer` (`no final
   answer to review`), whatever a reviewer said, since there was nothing to judge.
@@ -360,13 +387,14 @@ python3 evals/routing.py pairs empty.jsonl populated.jsonl --runs <n> --control 
   the result keeps the digest of what it held. A result file holds one start, and
   `compare` refuses two files of different starts. `grade` scores each start alone, the
   same way as before.
-- `--seen-at` is the absolute path at which the agent saw its workspace. `record` then
+- `--seen-at` is the absolute path at which the agent saw its workspace, given with a
+  transcript for any case. For a case with inputs, `record` then
   lists which of the case's input files a completed read event opened and which it tried
   and failed, resolved against that path, so `a/../a/b.py` counts as `a/b.py` and a read
   outside it counts as nothing. A listing, a search or a shell command is not a read, since
   nothing in the transcript shows which file contents it returned. The order of the calls
   is not used. The result keeps the path as `seen_at`, and a file name appears at most once
-  in each list.
+  in each list. A case without inputs has no `named_reads`, only the `seen_at` path.
 - `--control` names a case that should keep its route either way; every other case is a
   target.
 - `--runs` gives the pairs expected per case, and the cases are those with results, so a
@@ -377,7 +405,8 @@ python3 evals/routing.py pairs empty.jsonl populated.jsonl --runs <n> --control 
   are refused.
 
 For each pair `pairs` prints whether each start read the expected branch and loaded the
-skill that owns it, and how many of the input files the populated run read. It then sorts
+skill that owns it, how many supporting files of any skill it read, and how many of the
+input files the populated run read. It then sorts
 the pair as `both`, `populated only`, `empty only` or `neither`, counted by target and
 control. A populated run that read no input file is a `discovery failure`: the files were
 there and unread, so the pair says nothing about what they change. A pair is not counted
@@ -543,7 +572,7 @@ look better.
 A promotion claim needs a preregistration written before the runs, a file like:
 
 ```json
-{"format": "skill-evals-prereg", "cases_version": 12, "cases": ["safe-merge-snapshot"], "runs": 5, "margin": 2, "min_better": 1, "model": "<model>", "runner": "<runner>", "baseline": "current", "proposed": "proposed"}
+{"format": "skill-evals-prereg", "cases_version": 13, "cases": ["safe-merge-snapshot"], "runs": 5, "margin": 2, "min_better": 1, "model": "<model>", "runner": "<runner>", "baseline": "current", "proposed": "proposed"}
 ```
 
 Every run is recorded with `record --prereg prereg.json`, which stamps the file's digest

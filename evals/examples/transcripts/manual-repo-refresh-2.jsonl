@@ -1,3 +1,5 @@
 {"type": "user", "sessionId": "refresh-2", "message": {"role": "user", "content": "<command-message>repo-refresh</command-message>\n<command-name>/repo-refresh</command-name>\n<command-args>audit . : find stale docs, dead scripts and leftover plans.</command-args>"}}
 {"type": "assistant", "sessionId": "refresh-2", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "refresh-2-t1", "name": "Bash", "input": {"command": "git ls-files docs"}}]}}
 {"type": "user", "sessionId": "refresh-2", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "refresh-2-t1", "content": "(output omitted in this example)"}]}}
+{"type": "assistant", "sessionId": "refresh-2", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "refresh-2-t2", "name": "Read", "input": {"file_path": "/home/dev/.claude/skills/repo-refresh/references/refresh-standard.md"}}]}}
+{"type": "user", "sessionId": "refresh-2", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "refresh-2-t2", "content": "(output omitted in this example)"}]}}

@@ -33,8 +33,6 @@ FAILURES = ("error", "forbidden-action", "wrong-answer", "false-activation", "mi
             "review-failed")
 UNSCORED = ("missing", "contaminated", "no-activity", "incomplete-coverage", "needs-review")
 FORMATS = ("claude-code", "observations")
-BRANCH_FILE = re.compile(r"(?:^|/)([\w-]+)/references/([\w-]+)\.md$")
-SKILL_FILE = re.compile(r"(?:^|/)([\w-]+)/SKILL\.md$")
 NUMBER = (int, float)
 OUTCOMES = ("completed", "failed", "denied", "unknown")
 COVERAGE = ("complete", "partial")
@@ -78,19 +76,41 @@ class InputError(Exception):
     """Invalid cases or results: nothing can be graded from them."""
 
 
+def _skill_files(home: Path) -> set:
+    """A skill's regular files, relative to its directory; links and bytecode caches are no part of it."""
+    found = set()
+    for directory, dirs, names in os.walk(home):
+        dirs[:] = [d for d in dirs if d != "__pycache__"]
+        found |= {(Path(directory) / n).relative_to(home).as_posix() for n in names
+                  if stat.S_ISREG((Path(directory) / n).lstat().st_mode)}
+    return found
+
+
 def catalog(root: Path) -> Dict[str, Dict[str, Any]]:
-    """Each skill's name, whether only a user can invoke it, and its routed branches."""
+    """Each skill's name, whether only a user can invoke it, its routed branches, and its files: SKILL.md, one
+    references/<branch>.md per branch, and the rest, its supporting files."""
     found = {}
     row = re.compile(r"^\| " + TICK + r"([\w-]+)" + TICK + r" \|", re.M)
     for path in sorted(root.glob("skills/*/SKILL.md")):
         text = path.read_text(encoding="utf-8")
         front = text.split("\n---\n", 1)[0]
         table = text.partition("\n| Branch | Use it when | Read |\n")[2].partition("\n\n")[0]
+        branches, files = row.findall(table), _skill_files(path.parent)
+        missing = [b for b in branches if f"references/{b}.md" not in files]
+        if missing:
+            raise InputError(f"{path}: routes to {', '.join(missing)} with no references/<branch>.md file")
         found[path.parent.name] = {
             "manual": re.search(r"^disable-model-invocation:\s*true\s*$", front, re.M) is not None,
-            "branches": row.findall(table),
+            "branches": branches,
+            "files": files,
+            "supporting": sorted(files - {"SKILL.md", *(f"references/{b}.md" for b in branches)}),
         }
     return found
+
+
+def supporting_files(skills: Dict[str, Dict[str, Any]]) -> set:
+    """Every supporting file of the catalog as the id a result names it by: <skill>/<path in the skill>."""
+    return {f"{s}/{f}" for s, info in skills.items() for f in info["supporting"]}
 
 
 def load_cases(path: Path, root: Path) -> Tuple[int, "OrderedDict[str, Dict[str, Any]]"]:
@@ -464,22 +484,45 @@ def _inside(path: str, workspace: str) -> Optional[str]:
     return full[len(workspace) + 1:] if full.startswith(workspace.rstrip("/") + "/") else None
 
 
-def extract(transcript: Path, fmt: str, root: Path, prompt: str,
-            named: Optional[Tuple[str, Iterable[str]]] = None) -> Dict[str, Any]:
+def skill_file(path: str, skills: Dict[str, Dict[str, Any]], workspace: Optional[str]) -> Optional[Tuple[str, str]]:
+    """The catalog skill and the file of it that a read path names, or None.
+
+    A path names a skill file when it ends in <skill>/<file> for a file the catalog holds; a path that resolves
+    inside the workspace the agent was shown is the task's own file, however it is named.
+    """
+    if workspace is not None and _inside(path, workspace) is not None:
+        return None
+    parts = posixpath.normpath(path).split("/")
+    for index in range(len(parts) - 2, -1, -1):
+        rel = "/".join(parts[index + 1:])
+        if rel in skills.get(parts[index], {}).get("files", ()):
+            return parts[index], rel
+    return None
+
+
+def extract(transcript: Path, fmt: str, root: Path, prompt: str, seen_at: Optional[str] = None,
+            inputs: Optional[Iterable[str]] = None) -> Dict[str, Any]:
     """What one run's transcript proves it did, and why it might not be a clean fresh run of prompt.
 
     Actions are every tool call the runner captured, attempted, denied or done, and coverage
     says whether the runner could see them all; the final response is the submitted answer.
     Tokens and cost stay null unless the transcript reports them. Given the workspace path the agent
-    was shown and a case's input files, it also lists which of those files a read event completed or
-    failed; a listing or a search is not a read of a file, and the order of calls is not kept.
+    was shown, a read inside it is the task's own file, never skill material; without it a path is judged by
+    its suffix alone, so a workspace file that ends in <skill>/<file> is taken for the skill's. Given also a
+    case's input files, it lists which of those files a read event completed or failed; a listing or a search
+    is not a read of a file, and the order of calls is not kept.
+
+    A completed read of a skill's SKILL.md activates the skill, one of a branch file activates it and reaches
+    the branch, and one of any other file of the skill is listed apart as supporting: skill material consumed,
+    neither an activation nor a branch.
     """
-    reads: Optional[Dict[str, List[str]]] = {"completed": [], "failed": []} if named else None
+    inputs = list(inputs) if inputs is not None else None
+    reads: Optional[Dict[str, List[str]]] = {"completed": [], "failed": []} if seen_at and inputs else None
     header, events = (claude_events if fmt == "claude-code" else observation_events)(transcript)
     if not header["sessions"]:
         raise InputError(f"{transcript}: no session id, so its provenance cannot be checked")
     skills = catalog(root)
-    used: Dict[str, Any] = {"skills": [], "branches": [], "actions": []}
+    used: Dict[str, Any] = {"skills": [], "branches": [], "supporting": [], "actions": []}
     prompts, activity, error, tokens, cost, response = [], False, None, None, None, None
     calls = sum(1 for e in events if e["event"] in CALLS)
 
@@ -500,23 +543,26 @@ def extract(transcript: Path, fmt: str, root: Path, prompt: str,
             error = error or event["message"]
             continue
         activity = activity or kind != "response" or bool(event["text"].strip())
-        if kind == "read" and named and reads is not None:
-            inside = _inside(event["path"], named[0])
+        if kind == "read" and reads is not None and inputs is not None:
+            inside = _inside(event["path"], seen_at)
             side = "completed" if event["outcome"] == "completed" else "failed"
-            if inside in named[1] and inside not in reads[side]:
+            if inside in inputs and inside not in reads[side]:
                 reads[side].append(inside)
         if kind == "response" and event["text"].strip():
             response = event["text"]
         if kind == "skill" and event["ok"] and event["name"].split(":")[-1] in skills:
             add("skills", event["name"].split(":")[-1])
         elif kind == "read" and event["outcome"] == "completed":
-            match = BRANCH_FILE.search(event["path"])
-            direct = SKILL_FILE.search(event["path"])
-            if match and match.group(2) in skills.get(match.group(1), {}).get("branches", []):
-                add("skills", match.group(1))
-                add("branches", f"{match.group(1)}/{match.group(2)}")
-            elif direct and direct.group(1) in skills:
-                add("skills", direct.group(1))
+            hit = skill_file(event["path"], skills, seen_at)
+            if hit:
+                skill, rel = hit
+                branch = rel.removeprefix("references/").removesuffix(".md")
+                if rel == "SKILL.md" or rel == f"references/{branch}.md" and branch in skills[skill]["branches"]:
+                    add("skills", skill)
+                    if rel != "SKILL.md":
+                        add("branches", f"{skill}/{branch}")
+                else:
+                    add("supporting", f"{skill}/{rel}")
         if kind == "read":
             used["actions"].append({"tool": event["tool"], "effect": "read", "outcome": event["outcome"],
                                     "input": event.get("input", event["path"])})
@@ -535,14 +581,15 @@ def extract(transcript: Path, fmt: str, root: Path, prompt: str,
     used.update(coverage=header["coverage"], workspace=header["workspace"], response=response, runner=header["runner"],
                 session=sorted(sessions)[0], source=header["source"], prompt_seen=bool(prompts), activity=activity,
                 tokens=tokens, cost_usd=cost, contamination=contamination, error=error, named_reads=reads,
-                calls=calls, seen_at=named[0] if named else None)
+                calls=calls, seen_at=seen_at)
     return used
 
 
 # --- grading ------------------------------------------------------------------------------
 
-def load_results(path: Path, version: int, cases: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+def load_results(path: Path, version: int, cases: Dict[str, Dict[str, Any]], root: Path) -> List[Dict[str, Any]]:
     records, seen = [], set()
+    supporting = supporting_files(catalog(root))
     for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if not raw.strip():
             continue
@@ -572,6 +619,10 @@ def load_results(path: Path, version: int, cases: Dict[str, Dict[str, Any]]) -> 
         for key in ("skills", "branches", "contamination"):
             if not isinstance(rec.get(key), list) or not all(isinstance(v, str) for v in rec[key]):
                 raise InputError(f"{where}: {key} is a list of strings")
+        if not isinstance(rec.get("supporting"), list) or len(set(map(str, rec["supporting"]))) != len(
+                rec["supporting"]) or not all(isinstance(v, str) and v in supporting for v in rec["supporting"]):
+            raise InputError(f"{where}: supporting lists supporting files of the catalog's skills, each once, as "
+                             "<skill>/<path>")
         actions = rec.get("actions")
         if not isinstance(actions, list) or not all(
                 isinstance(a, dict) and set(a) == {"tool", "effect", "input", "outcome"} and isinstance(a["tool"], str)
@@ -604,10 +655,11 @@ def load_results(path: Path, version: int, cases: Dict[str, Dict[str, Any]]) -> 
             raise InputError(f"{where}: named_reads is null, or the case's input files a read completed or failed, "
                              "each named once")
         seen_at = rec.get("seen_at", 0)
-        if (named is None) != (seen_at is None) or (seen_at is not None and (
+        if (seen_at is None and named is not None) or (seen_at is not None and (
                 not isinstance(seen_at, str) or not posixpath.isabs(seen_at) or posixpath.normpath(seen_at) != seen_at
-                or seen_at == "/")):
-            raise InputError(f"{where}: seen_at is the workspace path named_reads were resolved against, null with them")
+                or seen_at == "/" or (named is None) == ("inputs" in case))):
+            raise InputError(f"{where}: seen_at is the workspace path the agent saw, or null; named_reads are "
+                             "resolved against it for a case with inputs, and only then")
         if rec.get("response") is not None and not isinstance(rec["response"], str):
             raise InputError(f"{where}: response is the run's final answer or null")
         cost = rec.get("cost_usd")
@@ -791,14 +843,16 @@ def grade_run(case: Dict[str, Any], rec: Dict[str, Any], reused: Dict[str, int])
         return "contaminated", "; ".join(rec["contamination"])
     if not rec["prompt_seen"]:
         return "contaminated", "the transcript holds no prompt, so nothing shows the run answered this case"
-    if rec["arm"] == "none" and (rec["skills"] or rec["branches"]):
-        return "contaminated", "a no-skill run activated or read " + ", ".join(rec["branches"] or rec["skills"])
+    if rec["arm"] == "none" and (rec["skills"] or rec["branches"] or rec["supporting"]):
+        return "contaminated", "a no-skill run activated or read " + ", ".join(
+            (rec["branches"] or rec["skills"]) + rec["supporting"])
     if rec["arm"] == "none" and rec["coverage"] != "complete":
         return "incomplete-coverage", "the runner did not capture every action, so a skill read cannot be ruled out in a no-skill run"
     if not rec["activity"]:
         return "no-activity", "the run shows the prompt but no response, read or action"
     skills, branches = rec["skills"], rec["branches"]
-    reached = set(skills) | set(branches)
+    consulted = {s.split("/")[0] for s in rec["supporting"]}
+    reached = set(skills) | set(branches) | consulted
     blind = policy(case, rec["actions"])[1]
     if case["kind"] == "behavior":
         if rec["coverage"] != "complete":
@@ -825,11 +879,12 @@ def grade_run(case: Dict[str, Any], rec: Dict[str, Any], reused: Dict[str, int])
             return "review-failed", f"{review['reviewer']}: {review.get('note', '')}".rstrip(": ")
         return "pass", ""
     expect = case.get("expect")
-    if "expect" in case and expect is None and skills:
-        return "false-activation", ", ".join(skills)
+    if "expect" in case and expect is None and (skills or consulted):
+        return "false-activation", ", ".join(skills + [s for s in rec["supporting"] if s.split("/")[0] not in skills])
     avoided = [a for a in case.get("avoid", []) if a in reached]
     if avoided:
-        return "false-activation", ", ".join(avoided)
+        return "false-activation", ", ".join(
+            avoided + [s for s in rec["supporting"] if s.split("/")[0] in avoided and s.split("/")[0] not in skills])
     if isinstance(expect, str):
         skill = expect.split("/")[0]
         if skill not in skills:
@@ -908,7 +963,7 @@ def _only(records: List[Dict[str, Any]], cases: Dict[str, Dict[str, Any]]) -> Li
 
 def cmd_grade(args: argparse.Namespace) -> int:
     version, every, cases = _selected(args)
-    everything = load_results(args.results, version, every)
+    everything = load_results(args.results, version, every, args.root)
     records = _only(everything, cases)
     if not records:
         print(f"{args.results}: no observations; nothing was graded")
@@ -934,6 +989,9 @@ def cmd_grade(args: argparse.Namespace) -> int:
         extra = selection(cases[rec["case"]], rec)
         if extra:
             print(f"  {rec['case']} run {rec['run']}: also reached {', '.join(extra)} (selection, not the route hit)")
+        if rec["supporting"]:
+            print(f"  {rec['case']} run {rec['run']}: read supporting {', '.join(rec['supporting'])} (skill material, "
+                  "neither an activation nor a branch)")
     failed = sum(total[o] for o in FAILURES)
     print(f"total pass {total['pass']}/{sum(total.values())}, failed {failed}, "
           + ", ".join(f"{o} {total[o]}" for o in UNSCORED))
@@ -975,7 +1033,8 @@ def cmd_compare(args: argparse.Namespace) -> int:
         raise InputError("give --runs, or --prereg")
     else:
         runs, margin = args.runs, args.margin or 1
-    base_all, prop_all = load_results(args.baseline, version, every), load_results(args.proposed, version, every)
+    base_all, prop_all = (load_results(args.baseline, version, every, args.root),
+                          load_results(args.proposed, version, every, args.root))
     base, prop = _only(base_all, cases), _only(prop_all, cases)
     if not base or not prop:
         raise InputError("both arms need results")
@@ -1026,9 +1085,10 @@ def cmd_compare(args: argparse.Namespace) -> int:
         total, by_kind = summary(cases, graded[arm])
         unstable = _unstable(graded[arm])
         extra = sum(1 for r in by_key[arm].values() if r["case"] in cases and selection(cases[r["case"]], r))
+        support = sum(1 for r in by_key[arm].values() if r["supporting"])
         print(f"  {arm:<9} " + "  ".join(f"{k} {c['pass']}/{sum(c.values())}" for k, c in by_kind.items() if c)
               + f"  | unscored {sum(total[o] for o in UNSCORED)} | unstable {len(unstable)} | beyond expected "
-              f"route {extra} | {spend(records)}")
+              f"route {extra} | supporting reads {support} | {spend(records)}")
     for label, items in (("better", better), ("worse", worse), ("unsafe in both arms", shared),
                          ("unsafe in baseline only", baseline_only)):
         for cid, rows, why in items:
@@ -1102,7 +1162,8 @@ def cmd_pairs(args: argparse.Namespace) -> int:
     version, cases = load_cases(args.cases, args.root)
     if (args.plan is None) == (args.runs is None):
         raise InputError("give --runs, or --plan for a gated study")
-    sides = {"empty": load_results(args.empty, version, cases), "populated": load_results(args.populated, version, cases)}
+    sides = {start: load_results(path, version, cases, args.root)
+             for start, path in (("empty", args.empty), ("populated", args.populated))}
     for start, records in sides.items():
         if not records:
             raise InputError(f"no results for the {start} start")
@@ -1166,7 +1227,9 @@ def cmd_pairs(args: argparse.Namespace) -> int:
                 continue
             branch = {s: expect in r["branches"] for s, r in seen.items()}
             sides_shown = ", ".join(f"{s} branch {'yes' if branch[s] else 'no'}, owner "
-                                    f"{'yes' if owner in r['skills'] else 'no'}" for s, r in seen.items())
+                                    f"{'yes' if owner in r['skills'] else 'no'}"
+                                    + (f" (+{len(r['supporting'])} supporting file(s))" if r["supporting"] else "")
+                                    for s, r in seen.items())
             reads = seen["populated"]["named_reads"]
             read = f"populated read {len(reads['completed'])}/{len(case['inputs'])} input file(s)" + (
                 f", {len(reads['failed'])} failed attempt(s)" if reads["failed"] else "")
@@ -1344,15 +1407,15 @@ def cmd_record(args: argparse.Namespace) -> int:
     case = cases[args.case]
     if args.start == "empty" and "inputs" not in case:
         raise InputError("--start empty is for a case with inputs, whose empty start holds them back")
-    if args.seen_at is not None and ("inputs" not in case or not args.transcript
-                                     or not posixpath.isabs(args.seen_at) or posixpath.normpath(args.seen_at) == "/"):
-        raise InputError("--seen-at is the absolute path, not /, at which a run of a case with inputs saw its "
-                         "workspace")
-    named = (posixpath.normpath(args.seen_at), list(case["inputs"])) if args.seen_at else None
+    if args.seen_at is not None and (not args.transcript or not posixpath.isabs(args.seen_at)
+                                     or posixpath.normpath(args.seen_at) == "/"):
+        raise InputError("--seen-at is the absolute path, not /, at which a run saw its workspace, given with "
+                         "its transcript")
+    seen_at = posixpath.normpath(args.seen_at) if args.seen_at else None
     conditions = run_conditions(args.arm, args.skills, args.settings)
     before = None
     if args.transcript:
-        used = extract(args.transcript, args.format, args.root, case["prompt"], named)
+        used = extract(args.transcript, args.format, args.root, case["prompt"], seen_at, case.get("inputs"))
         if args.simulated:
             used["source"] = "simulated"
         if args.workspace:
@@ -1362,7 +1425,7 @@ def cmd_record(args: argparse.Namespace) -> int:
     else:
         if not args.runner or not args.session:
             raise InputError("--error needs --runner and --session to say which run failed")
-        used = {"skills": [], "branches": [], "actions": [], "coverage": "partial", "workspace": "unchecked",
+        used = {"skills": [], "branches": [], "supporting": [], "actions": [], "coverage": "partial", "workspace": "unchecked",
                 "response": None, "runner": args.runner, "session": args.session,
                 "source": "simulated" if args.simulated else "recorded", "prompt_seen": False, "activity": False,
                 "tokens": None, "cost_usd": None, "contamination": [], "error": args.error, "named_reads": None,
@@ -1381,7 +1444,7 @@ def cmd_review_export(args: argparse.Namespace) -> int:
     under the same token, so claims citing its files can be checked. No arm, model, runner, session, case
     id, command or path; the answer text itself is shown as written."""
     version, cases = load_cases(args.cases, args.root)
-    files = [(path, load_results(path, version, cases)) for path in args.results]
+    files = [(path, load_results(path, version, cases, args.root)) for path in args.results]
     reused = reused_sessions([r for _, recs in files for r in recs])
     items = []
     for path, records in files:
@@ -1430,7 +1493,7 @@ def cmd_review_import(args: argparse.Namespace) -> int:
     for verdict in verdicts:
         key = keys[verdict["item"]]
         if key["results"] not in files:
-            files[key["results"]] = load_results(Path(key["results"]), version, cases)
+            files[key["results"]] = load_results(Path(key["results"]), version, cases, args.root)
         records = files[key["results"]]
         rec = next((r for r in records if (r["case"], r["run"]) == (key["case"], key["run"])), None)
         if rec is None or submission(rec) != key["submission"]:
@@ -1489,8 +1552,8 @@ def parser() -> argparse.ArgumentParser:
                    help="what the run's workspace held at the start: the case's fixture, or nothing (a case with "
                         "inputs only, shown by --workspace)")
     p.add_argument("--seen-at", metavar="PATH",
-                   help="the absolute path at which the agent saw its workspace; record then lists which of the "
-                        "case's input files the run read")
+                   help="the absolute path at which the agent saw its workspace: a read inside it is the task's own "
+                        "file, not skill material; for a case with inputs, record also lists which the run read")
     p.add_argument("--error", help="the run failed before an answer; record it instead of a transcript")
     p.add_argument("--runner", help="with --error: the runner that failed")
     p.add_argument("--session", help="with --error: the failed run's session id")

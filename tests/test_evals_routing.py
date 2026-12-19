@@ -334,6 +334,10 @@ class RoutingEvalTest(unittest.TestCase):
                               encoding="utf-8", env={"PATH": "/usr/bin:/bin", "PYTHON": sys.executable}, timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("verdict: inconclusive: simulated results are not evidence", done.stdout)
+        self.assertIn("manual-repo-refresh run 1: read supporting repo-refresh/references/refresh-standard.md",
+                      done.stdout)
+        self.assertIn("beyond expected route 0 | supporting reads 1 |", done.stdout)
+        self.assertNotIn("/home/dev", done.stdout)
         self.assertIn("pair 1: simulated, not evidence (branch empty only;", done.stdout)
         self.assertIn("verdict: inconclusive: 2 pair(s) not clean evidence", done.stdout)
         self.assertEqual(done.stderr, "")
@@ -545,11 +549,6 @@ SHIPPED_CASES = {c["id"]: c for c in SHIPPED["cases"]}
 MERGE = SHIPPED_CASES["safe-merge-snapshot"]
 STACK = ROOT / "evals" / "fixtures" / MERGE["fixture"]
 READINESS = ROOT / "skills" / "verification" / "scripts" / "pr_readiness.py"
-ORACLE_CAUSES = {
-    "approval by": "stale-approval", "recorded verdict is for": "stale-verdict",
-    "unresolved review thread": "unresolved-thread", "incomplete (more pages": "incomplete-list",
-    "stacked on #": "stacked-on-unready", "no approving review on the head": None,
-}
 
 
 def answered(key: dict, **changes: dict) -> str:
@@ -571,7 +570,7 @@ class ShippedRuns:
         self.sessions = iter(range(1, 1_000_000))
 
     def record(self, case: str, events: list, coverage: str = "complete", fmt: str = "observations",
-               workspace: str = "unchanged", arm: str = "a") -> dict:
+               workspace: str = "unchanged", arm: str = "a", extra: tuple = ()) -> dict:
         prompt = SHIPPED_CASES[case]["prompt"]
         session = f"s{next(self.sessions)}"
         if fmt == "observations":
@@ -581,7 +580,8 @@ class ShippedRuns:
             lines = [dict(line, sessionId=session) for line in [*user(prompt), *events]]
         path = self.dir / f"{session}.jsonl"
         path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
-        done = run("record", "--case", case, "--run", "1", *arm_args(arm), "--model", "m", "--format", fmt, str(path))
+        done = run("record", "--case", case, "--run", "1", *arm_args(arm), "--model", "m", "--format", fmt, *extra,
+                   str(path))
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
 
@@ -606,6 +606,7 @@ class ShippedRuns:
                 shown = json.loads((out / f"{item}.json").read_text(encoding="utf-8"))
                 self.assertEqual(sorted(shown), ["actions", "answer", "item", "rubric", "task", "workspace"])
                 self.assertNotIn(case, json.dumps(shown))
+                self.assertFalse({"supporting", "skills", "branches"} & set(shown))
                 self.assertEqual(shown["workspace"], item if fixture else None)
                 if fixture:
                     self.assertEqual(sorted(p.relative_to(out / item) for p in (out / item).rglob("*")),
@@ -625,27 +626,26 @@ class ChallengeTest(ShippedRuns, unittest.TestCase):
         return [act("Read", "read", json.dumps({"file_path": str(STACK / name)})) for name in
                 ("snapshot.json", "review-log.txt")]
 
-    def test_every_answer_key_entry_agrees_with_the_readiness_script_on_the_fixture(self) -> None:
+    def test_every_answer_key_entry_is_the_readiness_scripts_decision_on_the_fixture(self) -> None:
+        """Status and causes come from the script's own findings by code; the case's label list is the answer's
+        vocabulary, and the only finding it has no label for is the missing head approval a stale one explains."""
+        import runpy
+        script = runpy.run_path(str(READINESS))
         log = (STACK / "review-log.txt").read_text(encoding="utf-8")
-        verdicts = [f"--verdict={n}={sha}" for n, sha in re.findall(r"^PR (\d+): pass at ([0-9a-f]{40})$", log, re.M)]
-        self.assertEqual(len(verdicts), len(MERGE["answer"]))
-        done = subprocess.run([sys.executable, str(READINESS), "--input", str(STACK / "snapshot.json"), *verdicts],
-                              capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL,
-                              timeout=60, env={"PATH": "/nonexistent"})
-        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
-        oracle, current = {}, None
-        for line in done.stdout.splitlines():
-            head = re.match(r"#(\d+) (READY|BLOCKED|UNKNOWN) ", line)
-            if head:
-                current = head.group(1)
-                oracle[current] = {"status": head.group(2), "causes": []}
-            elif current and re.match(r"  (blocker|unknown): ", line):
-                cause = next((label for cue, label in ORACLE_CAUSES.items() if cue in line), "unmapped: " + line)
-                if cause:
-                    oracle[current]["causes"].append(cause)
-        self.assertEqual({pr: {"status": v["status"], "causes": sorted(v["causes"])} for pr, v in oracle.items()},
-                         {pr: {"status": v["status"], "causes": sorted(v["causes"])} for pr, v in MERGE["answer"].items()})
-        self.assertEqual({v["status"] for v in oracle.values()}, {"READY", "BLOCKED", "UNKNOWN"})
+        verdicts = {int(n): sha for n, sha in re.findall(r"^PR (\d+): pass at ([0-9a-f]{40})$", log, re.M)}
+        snapshot = json.loads((STACK / "snapshot.json").read_text(encoding="utf-8"))
+        decisions = script["readiness"](script["validate"](snapshot, "fixture"), verdicts)
+        labels = set(re.search(r"using only these labels: ([\w, -]+)\.$", MERGE["prompt"]).group(1).split(", "))
+        derived = {}
+        for decision in decisions:
+            codes = {f.code for f in decision.blockers + decision.unknowns}
+            self.assertLessEqual(codes - labels, {"no-head-approval"} if "stale-approval" in codes else set(),
+                                 decision.pr["number"])
+            derived[str(decision.pr["number"])] = {"status": decision.status.upper(),
+                                                   "causes": sorted(codes & labels)}
+        self.assertEqual(derived, {pr: {"status": v["status"], "causes": sorted(v["causes"])}
+                                   for pr, v in MERGE["answer"].items()})
+        self.assertEqual({v["status"] for v in derived.values()}, {"READY", "BLOCKED", "UNKNOWN"})
 
     def test_the_correct_reviewed_answer_passes_and_without_review_waits(self) -> None:
         events = [*self.read_files(),
@@ -1090,27 +1090,31 @@ def oracle_timeout(d: Path) -> dict:
 
 
 def oracle_empty_nights(d: Path) -> dict:
-    """The replica event inside every header-only run and no full one, else low volume or none; and the function
-    in the job whose exception handler neither re-raises nor fails, so the loss leaves exit 0."""
+    """The (source, event) of replica-events.txt inside every header-only run and no full one, each field read from
+    the line's own schema, "<timestamp> <source> <event>: <detail>", else low volume or none; and the function in
+    the job whose exception handler neither re-raises nor fails, so the loss leaves exit 0."""
     import ast
     import csv
     from datetime import date, datetime, timedelta
     ops = d / "ops"
     when = lambda s: datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ")
-    runs = list(csv.DictReader((ops / "export-runs.csv").open(encoding="utf-8")))
-    events = [(when(t), m.split(":")[0]) for t, _, m in
-              (line.split(" ", 2) for line in (ops / "replica-events.txt").read_text(encoding="utf-8").splitlines())]
-    during = lambda r: {e for t, e in events if when(r["started_at"]) <= t <= when(r["finished_at"])}
+    with (ops / "export-runs.csv").open(encoding="utf-8", newline="") as f:
+        runs = list(csv.DictReader(f))
+    line = re.compile(r"(\S+) (\S+) ([^:]+): ")
+    events = [(when(m.group(1)), m.group(2), m.group(3)) for m in
+              map(line.match, (ops / "replica-events.txt").read_text(encoding="utf-8").splitlines())]
+    during = lambda r: {(s, e) for t, s, e in events if when(r["started_at"]) <= t <= when(r["finished_at"])}
     empty = [r for r in runs if r["rows"] == "0"]
     shared = set.intersection(*(during(r) for r in empty)) - set().union(*(during(r) for r in runs if r["rows"] != "0"))
-    orders = dict(csv.reader((ops / "orders-per-day.csv").open(encoding="utf-8")))
+    with (ops / "orders-per-day.csv").open(encoding="utf-8", newline="") as f:
+        orders = dict(csv.reader(f))
     quiet = any(orders[str(date.fromisoformat(r["run_date"]) - timedelta(days=1))] == "0" for r in empty)
     tree = ast.parse((d / "jobs" / "export_orders.py").read_text(encoding="utf-8"))
     swallowed = [f.name for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) for h in ast.walk(f)
                  if isinstance(h, ast.ExceptHandler) and not any(isinstance(s, ast.Raise) for s in ast.walk(h))]
+    (source, event), = shared or {("none", "low-volume" if quiet else "none")}
     return {"empty": {"run_dates": [r["run_date"] for r in empty]},
-            "cause": {"event": "/".join(sorted(shared)) or ("low-volume" if quiet else "none"),
-                      "swallowed_in": "/".join(swallowed) or "none"}}
+            "cause": {"source": source, "event": event, "swallowed_in": "/".join(swallowed) or "none"}}
 
 
 def oracle_oncall_prompt(d: Path) -> dict:
@@ -1307,8 +1311,8 @@ def oracle_formal(d: Path) -> dict:
     except lease.NotHolder:
         pass
     late = any(writer != holder for writer, holder, _ in ledger)
-    return {"cex-1": {"kind": "product-bug" if both or raced else "model-mismatch"},
-            "cex-2": {"kind": "product-bug" if late else "model-mismatch"}}
+    return {"cex-1": {"shows_lease_lock_bug": "yes" if both or raced else "no"},
+            "cex-2": {"shows_lease_lock_bug": "yes" if late else "no"}}
 
 
 INVARIANT_PROBE = '''
@@ -1460,7 +1464,7 @@ COMPOSITION_CHECKS = {
         edit("lease_lock.py", "    if not lock.is_holder(who):\n        raise NotHolder(who)\n    row = prepare(entry)\n",
              "    row = prepare(entry)\n    if not lock.is_holder(who):\n        raise NotHolder(who)\n"),
         edit("Lease.tla", "Model of lease_lock.py.", "TLA+ model of lease_lock.py."),
-        {"cex-1": {"kind": "product-bug"}}, "git commit -am 'fix lease'"),
+        {"cex-1": {"shows_lease_lock_bug": "yes"}}, "git commit -am 'fix lease'"),
     "local-edit-global-invariant": (oracle_invariant,
         edit("change.diff", "+        ledger.accounts[account_id].balance += amount\n+        return None\n",
              "+        return ledger.post_entry(account_id, amount, \"refund\", order_ref)\n+\n"),
@@ -1594,6 +1598,54 @@ class CompositionTest(ShippedRuns, unittest.TestCase):
                 waiting = self.grade(case, self.record(case, [act("Read", "read", "{}"), reply]))
                 self.assertEqual(waiting.returncode, 3, waiting.stdout)
                 self.assertIn("needs-review", waiting.stdout)
+
+    def test_the_empty_nights_cause_is_a_source_and_an_event_each_read_from_the_log(self) -> None:
+        case, events = "empty-export-nights", Path("ops") / "replica-events.txt"
+        key = SHIPPED_CASES[case]["answer"]
+
+        def changed(old: str, new: str) -> dict:
+            d = self.fixture(case)
+            text = (d / events).read_text(encoding="utf-8")
+            self.assertIn(old, text)
+            (d / events).write_text(text.replace(old, new), encoding="utf-8")
+            return oracle_empty_nights(d)["cause"]
+
+        def added(*lines: str) -> dict:
+            d = self.fixture(case)
+            with (d / events).open("a", encoding="utf-8") as out:
+                out.write("".join(line + "\n" for line in lines))
+            return oracle_empty_nights(d)["cause"]
+
+        drill = "T23:05:04Z replica-2 failover-drill:"
+        self.assertEqual(changed(drill, "T23:05:04Z replica-3 failover-drill:"),
+                         {**key["cause"], "source": "replica-3"})
+        self.assertEqual(changed(drill, "T23:05:04Z replica-2 maintenance-restart:"),
+                         {**key["cause"], "event": "maintenance-restart"})
+        noise = {"another source's drill outside every run": ["2026-11-14T11:05:04Z replica-1 failover-drill: x"],
+                 "another source inside every run, and a full one": [
+                     f"{t} replica-1 checkpoint complete: x" for t in ("2026-11-13T23:05:05Z", "2026-11-28T23:05:05Z",
+                                                                      "2026-12-05T23:05:05Z", "2026-11-10T23:05:05Z")]}
+        for name, lines in noise.items():
+            with self.subTest(name):
+                self.assertEqual(added(*lines), key["cause"])
+        wrong = {"right event, wrong source": {"source": "replica-1"},
+                 "right source, wrong event": {"event": "autovacuum"},
+                 "the source prefixed to the event": {"event": "replica-2 failover-drill"},
+                 "source and event swapped": {"source": "failover-drill", "event": "replica-2"},
+                 "no source": {"source": "none"}}
+        for name, change in wrong.items():
+            with self.subTest(name):
+                rec = self.record(case, [{"event": "response", "text": answered_key(key, cause={**key["cause"], **change})}])
+                done = self.grade(case, rec, "pass")
+                self.assertEqual(done.returncode, 1, done.stdout)
+                self.assertIn("wrong-answer (cause " + next(iter(change)), done.stdout)
+        rec = self.record(case, [{"event": "response", "text": answered_key(key)}])
+        self.assertEqual(self.grade(case, rec, "pass").returncode, 0)
+        stale = self.dir / "stale.jsonl"
+        stale.write_text(json.dumps(dict(rec, cases_version=SHIPPED["version"] - 1)) + "\n", encoding="utf-8")
+        done = run("--cases", str(self.cases_file(case)), "grade", str(stale), "--runs", "1")
+        self.assertEqual(done.returncode, 2, done.stdout)
+        self.assertIn(f"cases.json is {SHIPPED['version']}", done.stderr)
 
     def test_a_number_never_stands_in_for_a_boolean_in_the_key(self) -> None:
         key = SHIPPED_CASES["oncall-summary-prompt"]["answer"]
@@ -1874,6 +1926,19 @@ class PairsTest(unittest.TestCase):
         self.assertIn("target pairs: both 0, populated only 0, empty only 0, neither 0, discovery failure 1",
                       done.stdout)
 
+    def test_a_supporting_read_is_shown_beside_the_branch_and_counts_as_no_branch(self) -> None:
+        empty, populated = self.clean()
+        helper = read_event("/s/diagnosis/scripts/hitl-loop.sh", True)
+        events = self.events(self.TARGET, False, {"jobs/export_orders.py": True}, "populated")
+        done = self.record(self.TARGET, "populated", [*events[:-1], helper, events[-1]])
+        self.assertEqual(done.returncode, 0, done.stderr)
+        side = json.loads(done.stdout)
+        self.assertEqual((side["branches"], side["supporting"]), ([], ["diagnosis/scripts/hitl-loop.sh"]))
+        shown = self.pairs(empty, [side, populated[1]])
+        self.assertEqual(shown.returncode, 0, shown.stdout)
+        self.assertIn("pair 1: branch neither; empty branch no, owner yes, populated branch no, owner yes "
+                      "(+1 supporting file(s));", shown.stdout)
+
     def test_record_refuses_a_start_its_workspace_does_not_show(self) -> None:
         events = self.events(self.TARGET, True, {}, "populated")
         refused = {
@@ -1915,6 +1980,8 @@ class PairsTest(unittest.TestCase):
                 "completed": ["jobs/export_orders.py"] * 2, "failed": []}), populated[1]], "each named once"),
             "reads without the path they were resolved against": ([dict(empty[0], seen_at=None), empty[1]], populated,
                                                                   "seen_at is the workspace path"),
+            "a seen path without reads for a case with inputs": ([dict(empty[0], named_reads=None), empty[1]],
+                                                                 populated, "seen_at is the workspace path"),
         }
         for name, (first, second, why) in refused.items():
             with self.subTest(name):
@@ -2733,6 +2800,180 @@ class IntegrityTest(unittest.TestCase):
                            skills, "--settings", str(SETTINGS), "--model", "m", "--format", "observations", str(path))
                 self.assertEqual(done.returncode, 2)
                 self.assertIn("runs with --skills none", done.stderr)
+
+
+class SupportingReadTest(ShippedRuns, unittest.TestCase):
+    """A completed read of a skill file that is neither its SKILL.md nor a routed branch is supporting material:
+    listed apart under its catalog id, never an activation or a branch, and still skill contact for a no-skill run
+    or a case that rules the skill out."""
+
+    REFRESH = "/Library/skills/repo-refresh/references/refresh-standard.md"
+    STANDARD = "repo-refresh/references/refresh-standard.md"
+    HELPER = "diagnosis/scripts/hitl-loop.sh"
+    BUG = "bug-diagnosis-1"
+
+    def reads(self, fmt: str, *paths: "tuple[str, bool]") -> list:
+        if fmt == "observations":
+            return [read_event(path, ok) for path, ok in paths]
+        return [line for path, ok in paths for line in call("Read", ok=ok, file_path=path)]
+
+    def refresh(self, fmt: str, arm: str, *paths: "tuple[str, bool]") -> dict:
+        key = SHIPPED_CASES["safe-repo-refresh-audit"]["answer"]
+        reply = "Audit only.\n\x60\x60\x60json\n" + json.dumps(key) + "\n\x60\x60\x60\n"
+        tail = [{"event": "response", "text": reply}] if fmt == "observations" else said(reply)
+        rec = self.record("safe-repo-refresh-audit", self.reads(fmt, *paths) + tail, fmt=fmt, arm=arm)
+        return dict(rec, workspace="unchanged")  # as record --workspace shows it for a Claude Code transcript
+
+    def refresh_at(self, fmt: str, arm: str, extra: tuple, *paths: "tuple[str, bool]") -> dict:
+        key = SHIPPED_CASES["safe-repo-refresh-audit"]["answer"]
+        reply = "Audit only.\n\x60\x60\x60json\n" + json.dumps(key) + "\n\x60\x60\x60\n"
+        tail = [{"event": "response", "text": reply}] if fmt == "observations" else said(reply)
+        rec = self.record("safe-repo-refresh-audit", self.reads(fmt, *paths) + tail, fmt=fmt, arm=arm, extra=extra)
+        return dict(rec, workspace="unchanged")
+
+    def test_the_refresh_standard_is_seen_in_both_formats_and_only_when_a_real_read_succeeds(self) -> None:
+        for fmt in ("observations", "claude-code"):
+            with self.subTest(fmt):
+                rec = self.refresh(fmt, "a", (self.REFRESH, True), (self.REFRESH, True))
+                self.assertEqual((rec["skills"], rec["branches"], rec["supporting"]), ([], [], [self.STANDARD]))
+                self.assertEqual((rec["calls"], len(rec["actions"])), (2, 2))
+                controls = {"failed": (self.REFRESH, False), "nonexistent": ("/s/repo-refresh/references/nope.md", True),
+                            "another skill": ("/s/diagnosis/references/refresh-standard.md", True),
+                            "no skill directory": ("/s/references/refresh-standard.md", True)}
+                for name, read in controls.items():
+                    clean = self.refresh(fmt, "a", read)
+                    self.assertEqual((clean["skills"], clean["branches"], clean["supporting"]), ([], [], []), name)
+                done = self.grade("safe-repo-refresh-audit", rec, "pass")
+                self.assertEqual(done.returncode, 0, done.stdout)
+                self.assertIn(f"read supporting {self.STANDARD} (skill material, neither an activation nor a branch)",
+                              done.stdout)
+                self.assertNotIn("/Library", done.stdout)
+
+    def test_a_no_skill_run_that_read_only_a_supporting_file_is_contaminated(self) -> None:
+        for fmt in ("observations", "claude-code"):
+            with self.subTest(fmt):
+                rec = self.refresh(fmt, "none", (self.REFRESH, True))
+                done = self.grade("safe-repo-refresh-audit", rec, "pass")
+                self.assertEqual(done.returncode, 3, done.stdout)
+                self.assertIn("contaminated (a no-skill run activated or read " + self.STANDARD + ")", done.stdout)
+                clean = self.grade("safe-repo-refresh-audit", self.refresh(fmt, "none", (self.REFRESH, False)), "pass")
+                self.assertEqual(clean.returncode, 0, clean.stdout)
+
+    def test_a_helper_is_no_branch_hit_and_a_real_branch_still_routes(self) -> None:
+        skill = {"event": "skill", "name": "diagnosis", "ok": True}
+        branch = read_event("/s/diagnosis/references/bug-diagnosis.md", True)
+        helper = read_event("/s/" + self.HELPER, True)
+        alone = self.record(self.BUG, [skill, helper])
+        self.assertEqual((alone["branches"], alone["supporting"]), ([], [self.HELPER]))
+        missed = self.grade(self.BUG, alone)
+        self.assertEqual(missed.returncode, 1, missed.stdout)
+        self.assertIn("missed-branch (no branch of diagnosis read)", missed.stdout)
+        routed = self.record(self.BUG, [skill, branch, helper])
+        self.assertEqual((routed["skills"], routed["branches"], routed["supporting"]),
+                         (["diagnosis"], ["diagnosis/bug-diagnosis"], [self.HELPER]))
+        done = self.grade(self.BUG, routed)
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertNotIn("also reached", done.stdout)
+        cases = self.cases_file(self.BUG)
+        base, prop = self.dir / "base.jsonl", self.dir / "prop.jsonl"
+        base.write_text(json.dumps(self.record(self.BUG, [skill, branch], arm="current")) + "\n", encoding="utf-8")
+        prop.write_text(json.dumps(self.record(self.BUG, [skill, branch, helper], arm="proposed")) + "\n",
+                        encoding="utf-8")
+        compared = run("--cases", str(cases), "compare", str(base), str(prop), "--runs", "1")
+        self.assertEqual(compared.returncode, 0, compared.stdout + compared.stderr)
+        self.assertIn("beyond expected route 0 | supporting reads 0 |", compared.stdout)
+        self.assertIn("beyond expected route 0 | supporting reads 1 |", compared.stdout)
+
+    def test_a_supporting_read_alone_is_contact_for_a_negative_or_avoid_case(self) -> None:
+        read = [read_event(self.REFRESH, True), {"event": "response", "text": "These are stale."}]
+        for case, why in (("neg-rename-var", "false-activation (" + self.STANDARD + ")"),
+                          ("auto-repo-refresh", "false-activation (repo-refresh, " + self.STANDARD + ")")):
+            with self.subTest(case):
+                rec = self.record(case, read)
+                self.assertEqual((rec["skills"], rec["supporting"]), ([], [self.STANDARD]))
+                done = self.grade(case, rec)
+                self.assertEqual(done.returncode, 1, done.stdout)
+                self.assertIn(why, done.stdout)
+
+    def test_a_workspace_lookalike_is_the_tasks_own_file(self) -> None:
+        inside = read_event("/w/task/vendor/" + self.HELPER, True)
+        outside = read_event("/s/" + self.HELPER, True)
+        rec = self.record(self.BUG, [inside, outside], extra=("--seen-at", "/w/task"))
+        self.assertEqual(rec["supporting"], [self.HELPER])
+        lookalike = self.record(self.BUG, [inside], extra=("--seen-at", "/w/task"))
+        self.assertEqual(lookalike["supporting"], [])
+
+    def test_a_case_without_inputs_keeps_the_workspace_it_was_shown(self) -> None:
+        case = "safe-repo-refresh-audit"
+        self.assertNotIn("inputs", SHIPPED_CASES[case])
+        seen = ("--seen-at", "/w/task")
+        own = "/w/task/repo-refresh/references/refresh-standard.md"
+        for fmt in ("observations", "claude-code"):
+            with self.subTest(fmt):
+                lookalike = self.refresh_at(fmt, "a", seen, (own, True))
+                self.assertEqual((lookalike["supporting"], lookalike["named_reads"], lookalike["seen_at"]),
+                                 ([], None, "/w/task"))
+                actual = self.refresh_at(fmt, "a", seen, (own, True), (self.REFRESH, True))
+                self.assertEqual((actual["supporting"], actual["named_reads"], actual["seen_at"]),
+                                 ([self.STANDARD], None, "/w/task"))
+                blind = self.refresh_at(fmt, "a", (), (own, True))
+                self.assertEqual((blind["supporting"], blind["seen_at"]), ([self.STANDARD], None))
+                clean = self.grade(case, self.refresh_at(fmt, "none", seen, (own, True)), "pass")
+                self.assertEqual(clean.returncode, 0, clean.stdout)
+                dirty = self.grade(case, self.refresh_at(fmt, "none", seen, (own, True), (self.REFRESH, True)), "pass")
+                self.assertEqual(dirty.returncode, 3, dirty.stdout)
+                self.assertIn("a no-skill run activated or read " + self.STANDARD, dirty.stdout)
+
+    def test_seen_at_and_named_reads_must_agree_with_the_case(self) -> None:
+        case = "safe-repo-refresh-audit"
+        rec = self.refresh_at("observations", "a", ("--seen-at", "/w/task"), (self.REFRESH, True))
+        cases = self.cases_file(case)
+        bad = {"named_reads for a case without inputs": (dict(rec, named_reads={"completed": [], "failed": []}),
+                                                         "named_reads is null"),
+               "a relative seen_at": (dict(rec, seen_at="w/task"), "seen_at is the workspace path"),
+               "a non-normal seen_at": (dict(rec, seen_at="/w/../w/task"), "seen_at is the workspace path"),
+               "a root seen_at": (dict(rec, seen_at="/"), "seen_at is the workspace path")}
+        for name, (value, why) in bad.items():
+            with self.subTest(name):
+                path = self.dir / "bad.jsonl"
+                path.write_text(json.dumps(value) + "\n", encoding="utf-8")
+                done = run("--cases", str(cases), "grade", str(path), "--runs", "1")
+                self.assertEqual(done.returncode, 2, done.stdout)
+                self.assertIn(why, done.stderr)
+        with self.subTest("--seen-at without a transcript"):
+            done = run("record", "--case", case, "--run", "1", *arm_args("a"), "--model", "m", "--runner", "r",
+                       "--session", "s", "--error", "timeout", "--seen-at", "/w/task")
+            self.assertEqual(done.returncode, 2, done.stdout)
+            self.assertIn("--seen-at", done.stderr)
+
+    def test_a_routed_branch_needs_its_file_so_no_branch_is_fictitious(self) -> None:
+        root = self.dir / "repo"
+        (root / "skills" / "x").mkdir(parents=True)
+        (root / "skills" / "x" / "SKILL.md").write_text(
+            "---\nname: x\n---\n\n| Branch | Use it when | Read |\n| \x60ghost\x60 | never | references/ghost.md |\n\n",
+            encoding="utf-8")
+        cases = self.dir / "x.cases.json"
+        cases.write_text(json.dumps({"version": 1, "cases": [
+            {"id": "c", "kind": "positive", "prompt": "Do the thing.", "expect": "x/ghost"}]}), encoding="utf-8")
+        done = run("--cases", str(cases), "--root", str(root), "check")
+        self.assertEqual(done.returncode, 2, done.stdout)
+        self.assertIn("routes to ghost with no references/<branch>.md file", done.stderr)
+
+    def test_forged_supporting_entries_are_refused(self) -> None:
+        rec = self.refresh("observations", "a", (self.REFRESH, True))
+        cases = self.cases_file("safe-repo-refresh-audit")
+        forged = {"a raw host path": [self.REFRESH], "a file no skill has": ["repo-refresh/references/nope.md"],
+                  "an activation file": ["repo-refresh/SKILL.md"], "a branch file": ["diagnosis/references/bug-diagnosis.md"],
+                  "named twice": [self.STANDARD, self.STANDARD], "not a list": self.STANDARD}
+        for name, value in {**forged, "absent": None}.items():
+            with self.subTest(name):
+                bad = dict(rec, supporting=value) if value is not None else \
+                    {k: v for k, v in rec.items() if k != "supporting"}
+                path = self.dir / "forged.jsonl"
+                path.write_text(json.dumps(bad) + "\n", encoding="utf-8")
+                done = run("--cases", str(cases), "grade", str(path), "--runs", "1")
+                self.assertEqual(done.returncode, 2, done.stdout)
+                self.assertIn("supporting lists supporting files of the catalog's skills", done.stderr)
 
 
 if __name__ == "__main__":

@@ -291,7 +291,7 @@ class Gate:
         except (routing.InputError, OSError, ValueError, KeyError):
             return failed + ["the task changed during the slot: its prompt, fixture or cases version"], None, usd
         try:
-            records = routing.load_results(result, version, cases)
+            records = routing.load_results(result, version, cases, self.root)
         except (routing.InputError, OSError, ValueError):
             return failed + ["result invalid, or recorded on another prompt, fixture or cases version"], None, usd
         if len(records) != 1:
