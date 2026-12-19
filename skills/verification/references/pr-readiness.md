@@ -8,8 +8,10 @@ snapshot is evidence for it, not a substitute, and READY is never acceptance.
 
 ## 1. Grade a snapshot of every PR at its current head
 
-Grade offline first. When the user supplies a snapshot file, or one exists from an
-earlier authorized read, grade it without any network access:
+Grade offline first, with the script whenever a shell can run it: its grade is the
+decision, and your report explains it rather than re-deriving it. When the user supplies a
+snapshot file, or one exists from an earlier authorized read, grade it without any network
+access:
 
 ```sh
 python3 <this-skill>/scripts/pr_readiness.py --input snapshot.json   [--verdict 42=<full 40-hex SHA the recorded review covers>]
@@ -43,6 +45,12 @@ abbreviated verdict SHA, a GitHub error, or an answer for another PR.
   than were read (reviews, threads, checks), or a place in the merge queue.
 - **Ready:** none of the above. Every fact the grade needs is present, complete, and
   tied to the full head SHA.
+
+A blocker decides the status over any unknown, and every finding of both kinds is still
+reported. An approval for another commit is unknown: nothing shows the head was approved.
+A verdict your process recorded for another commit blocks: the gate says the head needs a
+fresh review. With both, the PR is blocked and lists both. Without a shell, grade the
+snapshot by hand under these same rules and say that the script did not run.
 
 Every fact is tied to the full head SHA. A check, approval, or verdict for another
 commit is stale, whatever it says. Pass each verdict your process recorded with

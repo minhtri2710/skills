@@ -222,6 +222,41 @@ class PrReadinessTest(unittest.TestCase):
         self.assertEqual(done.returncode, 3)
         self.assertIn("in the merge queue (queued, position 2)", done.stdout)
 
+    def test_a_stale_approval_is_unknown_a_stale_verdict_blocks_and_both_block_with_each_finding(self) -> None:
+        readiness = run_module()["readiness"]
+
+        def stale_approval(p):
+            p["latestOpinionatedReviews"]["nodes"][0]["commit"]["oid"] = OLD
+
+        cases = {
+            "stale approval": (stale_approval, {}, "unknown", [], ["stale-approval", "no-head-approval"], 3),
+            "stale verdict": (lambda p: None, {1: OLD}, "blocked", ["stale-verdict"], [], 1),
+            "both": (stale_approval, {1: OLD}, "blocked", ["stale-verdict"], ["stale-approval", "no-head-approval"], 1),
+            "current verdict": (lambda p: None, {1: HEAD1}, "ready", [], [], 0),
+        }
+        for name, (change, verdicts, status, blockers, unknowns, code) in cases.items():
+            with self.subTest(name):
+                snapshot = pr(1, "a", "main", HEAD1)
+                change(snapshot)
+                (decision,) = readiness([snapshot], verdicts)
+                self.assertEqual((decision.status, [f.code for f in decision.blockers],
+                                  [f.code for f in decision.unknowns]), (status, blockers, unknowns))
+                done = self.grade([snapshot], *(f"--verdict={n}={sha}" for n, sha in verdicts.items()))
+                self.assertEqual(done.returncode, code, done.stdout)
+                self.assertIn(f"#1 {status.upper()}", done.stdout)
+                for finding in decision.blockers + decision.unknowns:
+                    self.assertIn(f"  {'blocker' if finding in decision.blockers else 'unknown'}: {finding.text}",
+                                  done.stdout)
+
+    def test_a_pr_on_an_unready_base_is_blocked_by_the_stack_with_its_own_findings_kept(self) -> None:
+        readiness = run_module()["readiness"]
+        base = pr(1, "feat-a", "main", HEAD1)
+        base["latestOpinionatedReviews"]["nodes"][0]["commit"]["oid"] = OLD
+        top = pr(2, "feat-b", "feat-a", HEAD2)
+        decisions = readiness([top, base], {2: OLD})
+        self.assertEqual([(d.pr["number"], d.status, [f.code for f in d.blockers]) for d in decisions],
+                         [(1, "unknown", []), (2, "blocked", ["stale-verdict", "stacked-on-unready"])])
+
     def test_invalid_input_is_an_error_not_a_verdict(self) -> None:
         self.assertEqual(self.grade([]).returncode, 2)
         self.assertEqual(self.grade([pr(1, "a", "main", HEAD1)], "--verdict", "1=main").returncode, 2)
