@@ -96,8 +96,25 @@ note in the reply instead. The note holds:
 Pointers beat copies: name the spec, plan, or diff instead of restating it. Quote no
 secret.
 
+End the note with one `pause-state` fenced block of JSON holding the branch, HEAD, each
+changed path's state, the jobs, the waiting decisions, the next step, and the verify
+commands; the fields are listed in `scripts/pause_check.py --help`. Save the output of
+`git status --short --branch` and `ps -o pid,etime,command` to scratch files outside
+the repository, then check the note:
+
+```sh
+python3 <this-skill>/scripts/pause_check.py NOTE --status STATUS --head SHA --ps PS
+```
+
+It runs and writes nothing. Exit 0 means every field is present and the block matches
+those captures, 1 a missing field or a mismatch, which it names, and 2 an unreadable
+note. Fix the note, not the captures. It cannot judge whether the next step or a
+decision is the right one; that stays with the user. For a note given in the reply,
+check a scratch copy.
+
 To pick up, read the pause note first, then check it against the present: the branch
-and HEAD, `git status`, the files it names, and whether the jobs it lists still run.
+and HEAD, `git status`, the files it names, and whether the jobs it lists still run;
+`pause_check.py` with fresh captures compares its state block.
 A note whose branch, HEAD, files, or jobs no longer match is stale. Say what changed
 since, and rebuild the state from the repository, not from the note. Recall only from
 this project's own records: the pause note, its history, and the files it points at.

@@ -75,6 +75,22 @@ and the measured limit. If one side is untuned, the work differs or the limit
 is unexplained, report the gap rather than picking a winner. A difference
 inside run-to-run variation is not a measurable gain.
 
+Record each side's samples (or median and spread) with the work the harness counted
+after the timed interval consumed every result: expected, completed, errors, retries,
+and a digest of the checked output. Then decide each comparison with:
+
+```sh
+python3 <this-skill>/scripts/perf_compare.py record.json
+```
+
+It runs nothing. A side that completed less than asked, errored, retried, or produced
+different output makes the pair not comparable; a side with a missing count leaves the
+work unverified. Only then is a gap faster or slower when it exceeds both spreads, or
+within noise. Its verdict is the decision; the record shows only what the harness
+counted, so first read the timer and counters as step 1 says. Exit 0 means every pair
+is faster, 1 a slower, not comparable or unverified pair, 3 within noise, and 2 an
+invalid record.
+
 For measurement only, stop at the verdict. Apply this table only to your own
 experimental edits:
 

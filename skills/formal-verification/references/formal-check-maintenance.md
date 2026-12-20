@@ -57,7 +57,9 @@ counterexample from a faithful check replays against the implementation.
    and correspondence checks in [formal-property-check.md](formal-property-check.md),
    step 4, including the separate treatment of proof audits. Replay a solver or
    model checker counterexample against the code. An impossible step indicates
-   a modeling error; an unavailable replay leaves the risk unconfirmed.
+   a modeling error; an unavailable replay leaves the risk unconfirmed. A replay
+   counts only with the command run on the implementation and its output; a rerun
+   of the model, or a replay someone reports without them, is unconfirmed.
    Cite the introducing commit only if established. A proof
    that no longer checks is not a counterexample: the proof needs repair, or the
    statement no longer holds, and only a disproof or a concrete failing input decides

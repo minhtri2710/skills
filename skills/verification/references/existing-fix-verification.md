@@ -72,6 +72,24 @@ fix. Mixed or partly blocked pairs never add up to "fixed": report them as they 
 For a flaky symptom, report both failure counts with the runs made ("baseline 7/40,
 fixed 0/40"), never a single word.
 
+With every pair recorded, one CSV row per revision per pair (columns `test`, `pair`,
+`revision`, `result`), apply the table with:
+
+```sh
+python3 <this-skill>/scripts/flaky_rates.py runs.csv   [--deterministic TEST]
+```
+
+It reads the record and runs nothing. Its outcome is the decision: report what it prints,
+and explain it rather than re-deriving it. A result is `pass`, `fail` (the symptom),
+`new-failure` (the fixed revision failed another way), or `error`, `timeout` or
+`blocked`. Name a test `--deterministic` only when the symptom is known to reproduce
+on every baseline run. Rates separate when their 95% Wilson intervals do not overlap.
+The pairs-to-separate figure assumes the observed rates are the true ones, so it is an
+estimate to put to the user, never a promise that that budget will decide. Nearby
+checks are not in the CSV: a nearby check that newly fails is still a regression. Exit 0
+means every test is fixed, 1 a regression, not fixed or reduced, 3 inconclusive, and
+2 an invalid record.
+
 Complete when every run is classified and the outcome follows from the table.
 
 ## Report
