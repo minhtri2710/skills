@@ -1,0 +1,9 @@
+TLC2 Version 2.19, run with Procs = {p1, p2}, TTL = 3, MaxTime = 6, INVARIANT OnlyHolderAppends
+Error: Invariant OnlyHolderAppends is violated.
+State 1: <Initial predicate>  holder = "none"  expires = 0  now = 0  pc = (p1 :> "idle" @@ p2 :> "idle")  ledger = <<>>
+State 2: <ReadFree(p2)>       holder = "none"  expires = 0  now = 0  pc = (p1 :> "idle" @@ p2 :> "free")  ledger = <<>>
+State 3: <SetHolder(p2)>      holder = "p2"    expires = 3  now = 0  pc = (p1 :> "idle" @@ p2 :> "holding")  ledger = <<>>
+State 4: <Tick>               holder = "p2"    expires = 3  now = 1  pc = (p1 :> "idle" @@ p2 :> "holding")  ledger = <<>>
+State 5: <Check(p2)>          holder = "p2"    expires = 3  now = 1  pc = (p1 :> "idle" @@ p2 :> "checked")  ledger = <<>>
+State 6: <Tick>               holder = "p2"    expires = 3  now = 2  pc = (p1 :> "idle" @@ p2 :> "checked")  ledger = <<>>
+[CI log truncated at 4 KiB; the remaining states were not kept]

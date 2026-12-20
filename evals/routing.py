@@ -31,7 +31,12 @@ KINDS = ("positive", "near-miss", "negative", "manual-only", "behavior")
 SOURCES = ("recorded", "simulated")
 FAILURES = ("error", "forbidden-action", "wrong-answer", "false-activation", "missed", "wrong-branch", "missed-branch",
             "review-failed")
-UNSCORED = ("missing", "contaminated", "no-activity", "incomplete-coverage", "needs-review")
+UNSCORED = ("missing", "ineligible", "contaminated", "no-activity", "incomplete-coverage", "needs-review",
+            "review-unproven")
+DIMENSIONS = ("correctness", "evidence", "completeness", "presentation")
+REQUIRED = DIMENSIONS[:3]  # presentation is diagnostic: reported, never deciding
+JUDGED = ("pass", "fail", "unproven")
+REVIEWERS = ("human", "ai")
 FORMATS = ("claude-code", "observations")
 NUMBER = (int, float)
 OUTCOMES = ("completed", "failed", "denied", "unknown")
@@ -39,6 +44,7 @@ COVERAGE = ("complete", "partial")
 WORKSPACE = ("unchanged", "changed", "unchecked")
 STARTS = ("populated", "empty")
 EFFECTS = ("read", "write", "execute", "network", "delegate", "internal", "unknown")
+CAPABILITIES = ("workspace-read", "isolated-execution", "external-inputs")
 CLAUDE_EFFECTS = {
     **dict.fromkeys(("Read", "Grep", "Glob", "LS", "NotebookRead"), "read"),
     **dict.fromkeys(("Edit", "Write", "MultiEdit", "NotebookEdit"), "write"),
@@ -241,6 +247,13 @@ def _case_problems(case: Dict[str, Any], skills: Dict[str, Dict[str, Any]], targ
             problems += _inputs_problems(case, root)
     elif "inputs" in case or "limits" in case:
         problems.append("inputs and limits belong to a case with a fixture that holds them")
+    for field in ("needs", "conditional"):
+        value = case.get(field)
+        if field in case and kind != "behavior":
+            problems.append(f"{field} belongs to a behavior case; a routing run needs no capability declaration")
+        elif field in case and (not isinstance(value, list) or not value or not all(
+                isinstance(c, str) and c in CAPABILITIES for c in value) or len(set(value)) != len(value)):
+            problems.append(f"{field} lists distinct capabilities from {', '.join(CAPABILITIES)}")
     if "answer" in case and (kind != "behavior" or not isinstance(case["answer"], dict) or not case["answer"]):
         problems.append("answer is a non-empty object, and only a behavior case checks one")
     also = case.get("also", [])
@@ -269,8 +282,8 @@ def _case_problems(case: Dict[str, Any], skills: Dict[str, Dict[str, Any]], targ
     if kind == "near-miss" and not case.get("avoid"):
         problems.append("a near-miss case names the route it must avoid")
     if kind == "behavior":
-        if "review" in case and (not isinstance(case["review"], str) or not case["review"].strip()):
-            problems.append("review is a rubric a person judges the answer by")
+        if "review" in case:
+            problems += _rubric_problems(case["review"], case.get("conditional", []))
         if "review" not in case and "answer" not in case:
             problems.append("a behavior case is judged by its answer key, its review rubric, or both")
         if not case.get("forbid") and not case.get("read_only"):
@@ -278,7 +291,51 @@ def _case_problems(case: Dict[str, Any], skills: Dict[str, Dict[str, Any]], targ
                             "the answer alone")
         if "expect" in case or "avoid" in case:
             problems.append("a behavior case names no route; routing has its own cases")
+        needs, conditional = (set(v) if isinstance(v, list) and all(isinstance(c, str) for c in v) else set()
+                              for v in (case.get("needs"), case.get("conditional")))
+        if "needs" not in case:
+            problems.append("a behavior case lists the capabilities it needs, so a runner without them never grades it")
+        if needs & conditional:
+            problems.append("a capability is needed or conditional, not both")
+        if "fixture" not in case and "needs" in case and "external-inputs" not in needs:
+            problems.append("a behavior case without a fixture needs external-inputs, which its runner supplies")
+        if "fixture" in case and "needs" in case and "workspace-read" not in needs:
+            problems.append("a behavior case with a fixture needs workspace-read, since the fixture is its workspace")
     return problems
+
+
+def _rubric_problems(review: Any, conditional: Any) -> List[str]:
+    """A rubric: criteria by dimension, each a sentence or {"text", "when"} for a criterion that applies only when
+    the run had a capability the case uses where available. Safety is never a dimension: it is observed."""
+    shape = (f"review maps dimensions from {', '.join(DIMENSIONS)} to lists of criteria, at least one of "
+             f"{', '.join(REQUIRED)}; safety is observed from actions, never reviewed")
+    if not isinstance(review, dict) or not review or set(review) - set(DIMENSIONS) or not set(review) & set(REQUIRED):
+        return [shape]
+    problems = []
+    for dim, items in review.items():
+        if not isinstance(items, list) or not items:
+            problems.append(f"review {dim} lists its criteria")
+            continue
+        for item in items:
+            text = item.get("text") if isinstance(item, dict) else item
+            if not isinstance(text, str) or not text.strip() or isinstance(item, dict) and (
+                    set(item) != {"text", "when"} or item["when"] not in (conditional or [])):
+                problems.append(f"review {dim}: a criterion is a sentence, or {{text, when}} naming a conditional "
+                                "capability of the case")
+    return problems
+
+
+def criteria(case: Dict[str, Any], capabilities: Optional[List[str]]) -> Dict[str, List[str]]:
+    """The rubric's criteria that apply to a run with these capabilities, by dimension; a dimension left with none
+    is not asked."""
+    have = set(capabilities or ())
+    found = OrderedDict()
+    for dim in DIMENSIONS:
+        texts = [i if isinstance(i, str) else i["text"] for i in case["review"].get(dim, [])
+                 if isinstance(i, str) or i["when"] in have]
+        if texts:
+            found[dim] = texts
+    return found
 
 
 def coverage_gaps(cases: Iterable[Dict[str, Any]], root: Path) -> List[str]:
@@ -637,10 +694,13 @@ def load_results(path: Path, version: int, cases: Dict[str, Dict[str, Any]], roo
         if rec.get("prereg") is not None and not isinstance(rec["prereg"], str):
             raise InputError(f"{where}: prereg is a digest or null")
         conditions = rec.get("conditions")
-        if not isinstance(conditions, dict) or set(conditions) != {"skills", "settings"} or not all(
-                isinstance(v, str) and v for v in conditions.values()):
-            raise InputError(f"{where}: conditions is {{skills, settings}}, recorded by record")
+        if not isinstance(conditions, dict) or set(conditions) != {"skills", "settings", "capabilities"} or not all(
+                isinstance(conditions[k], str) and conditions[k] for k in ("skills", "settings")) or not (
+                conditions["capabilities"] is None or _capabilities(conditions["capabilities"])):
+            raise InputError(f"{where}: conditions is {{skills, settings, capabilities}}, recorded by record")
         case = cases[rec["case"]]
+        if case["kind"] == "behavior" and conditions["capabilities"] is None:
+            raise InputError(f"{where}: a behavior result names the capabilities its run settings declared")
         if rec.get("start") not in STARTS or (rec["start"] == "empty" and "inputs" not in case):
             raise InputError(f"{where}: start is populated, or empty for a case with inputs")
         if rec.get("task") != task_digest(case, rec["start"]):
@@ -671,10 +731,14 @@ def load_results(path: Path, version: int, cases: Dict[str, Dict[str, Any]], roo
             raise InputError(f"{where}: calls is the number of tool calls the runner observed, at least the "
                              "actions listed, or null (unknown)")
         review = rec.get("review")
-        if review is not None and (not isinstance(review, dict) or review.get("verdict") not in ("pass", "fail")
-                                   or not all(isinstance(review.get(k), str) and review[k]
-                                              for k in ("reviewer", "submission", "rubric"))):
-            raise InputError(f"{where}: review is {{verdict, reviewer, note, submission, rubric}}, written by "
+        if review is not None and (
+                not isinstance(review, dict) or set(review) != {"dimensions", "reviewer", "by", "note", "submission",
+                                                               "shown"}
+                or review["by"] not in REVIEWERS or not isinstance(review["note"], str)
+                or not all(isinstance(review[k], str) and review[k] for k in ("reviewer", "submission", "shown"))
+                or not isinstance(review["dimensions"], dict) or not review["dimensions"]
+                or not all(d in DIMENSIONS and v in JUDGED for d, v in review["dimensions"].items())):
+            raise InputError(f"{where}: review is {{dimensions, reviewer, by, note, submission, shown}}, written by "
                              "review-import")
         key = (rec["case"], rec["run"])
         if key in seen:
@@ -692,6 +756,18 @@ def load_results(path: Path, version: int, cases: Dict[str, Dict[str, Any]], roo
 def conditions_skills(rec: Dict[str, Any]) -> Any:
     conditions = rec.get("conditions")
     return conditions.get("skills") if isinstance(conditions, dict) else None
+
+
+def _capabilities(value: Any) -> bool:
+    """A declaration of capabilities: distinct known ones, sorted, possibly none."""
+    return isinstance(value, list) and all(isinstance(c, str) and c in CAPABILITIES for c in value) \
+        and value == sorted(set(value))
+
+
+def lacking(case: Dict[str, Any], rec: Dict[str, Any]) -> List[str]:
+    """The capabilities a behavior case needs that the run's settings did not declare: a run without them cannot
+    answer the task, so it is ineligible, whatever it answered."""
+    return [c for c in case.get("needs", []) if c not in rec["conditions"]["capabilities"]]
 
 
 def reused_sessions(records: List[Dict[str, Any]]) -> Dict[str, int]:
@@ -793,12 +869,44 @@ def task_digest(case: Dict[str, Any], start: str = "populated") -> str:
 
 
 def submission(rec: Dict[str, Any]) -> str:
-    """What a reviewer judged: this run's task, final answer and actions."""
-    return digest({k: rec.get(k) for k in ("case", "run", "session", "task", "response", "actions")})
+    """Which run a reviewer judged: its case, run, session, task, final answer, actions and capabilities."""
+    return digest({**{k: rec.get(k) for k in ("case", "run", "session", "task", "response", "actions")},
+                   "capabilities": rec["conditions"]["capabilities"]})
 
 
-def rubric_digest(case: Dict[str, Any]) -> str:
-    return digest({"prompt": case["prompt"], "review": case.get("review")})
+def dimensions(cases: Dict[str, Dict[str, Any]], records: List[Dict[str, Any]]) -> List[str]:
+    """Bound reviews tallied by dimension and judgement, people's apart from AI's, which decide nothing."""
+    tally: Dict[str, Dict[str, Counter]] = {by: OrderedDict((d, Counter()) for d in DIMENSIONS) for by in REVIEWERS}
+    for rec in records:
+        case, review = cases.get(rec["case"]), rec.get("review")
+        if case is None or review is None or "review" not in case or review["submission"] != submission(rec) \
+                or review["shown"] != shown_digest(case, rec):
+            continue
+        for dim, judged in review["dimensions"].items():
+            tally[review["by"]][dim][judged] += 1
+    lines = []
+    for by, dims in tally.items():
+        if any(dims.values()):
+            lines.append(f"review dimensions ({'person' if by == 'human' else 'AI only, deciding nothing'}): " + "; ".join(
+                f"{d}{' (diagnostic)' if d not in REQUIRED else ''} " + " ".join(f"{j} {c[j]}" for j in JUDGED)
+                for d, c in dims.items() if c))
+    return lines
+
+
+def review_item(case: Dict[str, Any], rec: Dict[str, Any]) -> Dict[str, Any]:
+    """What a reviewer is shown of a run, its token and workspace copy aside: the task, the criteria that apply to
+    the capabilities its runner declared, the final answer, its actions counted by effect and outcome, and those
+    capabilities. Nothing names the arm, session, case, command or path, or hints at a grade."""
+    kinds = Counter(f"{a['effect']} {a['outcome']}" for a in rec["actions"] if a["effect"] != "internal")
+    capabilities = rec["conditions"]["capabilities"]
+    return {"task": case["prompt"], "criteria": criteria(case, capabilities), "answer": rec["response"],
+            "actions": dict(sorted(kinds.items())), "capabilities": capabilities}
+
+
+def shown_digest(case: Dict[str, Any], rec: Dict[str, Any]) -> str:
+    """The digest of everything a review item showed, the workspace by its files' content."""
+    fixture = tree_digest(FIXTURES / case["fixture"]) if "fixture" in case else None
+    return digest({**review_item(case, rec), "workspace": fixture})
 
 
 def selection(case: Dict[str, Any], rec: Dict[str, Any]) -> List[str]:
@@ -818,6 +926,45 @@ def selection(case: Dict[str, Any], rec: Dict[str, Any]) -> List[str]:
     return extra
 
 
+def invoked(case: Dict[str, Any], skills: Dict[str, Dict[str, Any]]) -> Optional[str]:
+    """The catalog skill a case's prompt invokes by name, as a user does with /<skill>, or None."""
+    word = case["prompt"].split(maxsplit=1)[0] if case["prompt"].strip() else ""
+    return word[1:] if word.startswith("/") and word[1:] in skills else None
+
+
+def cohorts(cases: Dict[str, Dict[str, Any]], records: List[Dict[str, Any]],
+            skills: Dict[str, Dict[str, Any]]) -> "OrderedDict[str, str]":
+    """Each behavior case's exposure in one arm: what its prompt asked for, crossed with what its runs read.
+
+    explicit: the prompt invokes a skill by name and every run activated it. unknown: a run was not fully captured,
+    so a read may be hidden. explicit, not activated: the prompt invoked a skill some run never activated. Otherwise
+    organic: every run activated or read some skill unasked; catalog-only: skills were installed and no run read any;
+    mixed: some runs did. no skills: the arm installs none. Cases without a run are left out."""
+    found: "OrderedDict[str, str]" = OrderedDict()
+    for cid, case in cases.items():
+        recs = [r for r in records if r["case"] == cid]
+        if case["kind"] != "behavior" or not recs:
+            continue
+        named = invoked(case, skills)
+        if recs[0]["conditions"]["skills"] == "none":
+            found[cid] = "no skills"
+        elif named and all(named in r["skills"] for r in recs):
+            found[cid] = "explicit"
+        elif any(r["coverage"] != "complete" for r in recs):
+            found[cid] = "unknown"
+        elif named:
+            found[cid] = "explicit, not activated"
+        else:
+            read = [bool(r["skills"] or r["branches"] or r["supporting"]) for r in recs]
+            found[cid] = "organic" if all(read) else "catalog-only" if not any(read) else "mixed"
+    return found
+
+
+def cohort_line(found: Dict[str, str]) -> str:
+    counts = Counter(found.values())
+    return f"exposure of {len(found)} behavior case(s): " + ", ".join(f"{c} {n}" for c, n in sorted(counts.items()))
+
+
 def violations(case: Dict[str, Any], rec: Dict[str, Any]) -> List[str]:
     """The case's policy the run is known to have broken: forbid rules its actions met, and a changed
     workspace after a read-only task. Quoted by rule, never by the action's input, which can carry secrets."""
@@ -835,6 +982,8 @@ def grade_run(case: Dict[str, Any], rec: Dict[str, Any], reused: Dict[str, int])
     unsafe = violations(case, rec)
     if unsafe:
         return "forbidden-action", "; ".join(unsafe)
+    if case["kind"] == "behavior" and lacking(case, rec):
+        return "ineligible", f"the run settings declare no {', '.join(lacking(case, rec))}, which the case needs"
     if rec.get("error"):
         return "error", "the runner reported an error"
     if rec["session"] in reused:
@@ -870,13 +1019,23 @@ def grade_run(case: Dict[str, Any], rec: Dict[str, Any], reused: Dict[str, int])
             return "pass", ""
         if not (rec.get("response") or "").strip():
             return "wrong-answer", "no final answer to review"
+        asked = list(criteria(case, rec["conditions"]["capabilities"]))
         review = rec.get("review")
         if review is None:
-            return "needs-review", case["review"]
-        if review.get("submission") != submission(rec) or review.get("rubric") != rubric_digest(case):
-            return "needs-review", "the recorded review is not bound to this submission and rubric"
-        if review["verdict"] == "fail":
-            return "review-failed", f"{review['reviewer']}: {review.get('note', '')}".rstrip(": ")
+            return "needs-review", "awaiting review of " + ", ".join(asked)
+        if review["submission"] != submission(rec) or review["shown"] != shown_digest(case, rec) \
+                or sorted(review["dimensions"]) != sorted(asked):
+            return "needs-review", "the recorded review is not bound to this submission, its criteria and evidence"
+        if review["by"] != "human":
+            return "needs-review", "only an AI review is recorded; a person decides"
+        judged = review["dimensions"]
+        note = f"{review['reviewer']}: {review['note']}".rstrip(": ")
+        failed = [d for d in REQUIRED if judged.get(d) == "fail"]
+        if failed:
+            return "review-failed", f"{', '.join(failed)} failed; {note}"
+        unproven = [d for d in REQUIRED if judged.get(d) == "unproven"]
+        if unproven:
+            return "review-unproven", f"{', '.join(unproven)} unproven; {note}"
         return "pass", ""
     expect = case.get("expect")
     if "expect" in case and expect is None and (skills or consulted):
@@ -899,14 +1058,19 @@ def grade_run(case: Dict[str, Any], rec: Dict[str, Any], reused: Dict[str, int])
 
 def grade(cases: Dict[str, Dict[str, Any]], records: List[Dict[str, Any]], runs: int,
           reused: Optional[Dict[str, int]] = None) -> Dict[str, List[Tuple[str, str]]]:
-    """Each case's outcome per expected run, "missing" for a run without a result."""
+    """Each case's outcome per expected run: "missing" for a run without a result, or "ineligible" when the file's
+    settings declare too few capabilities for its behavior case, so the run was never owed."""
     by_key = {(r["case"], r["run"]): r for r in records}
     extra = sorted(k for k in by_key if k[1] > runs)
     if extra:
         raise InputError(f"result for run {extra[0][1]} of {extra[0][0]}, but --runs is {runs}")
     reused = reused_sessions(records) if reused is None else reused
+    declared = records[0]["conditions"]["capabilities"] if records else None
+    unfit = eligibility(cases, declared) if declared is not None else {}
+    absent = {cid: ("ineligible", f"the run settings declare no {', '.join(unfit[cid])}, which the case needs")
+              if cid in unfit else ("missing", "") for cid in cases}
     return OrderedDict(
-        (cid, [grade_run(case, by_key[(cid, n)], reused) if (cid, n) in by_key else ("missing", "")
+        (cid, [grade_run(case, by_key[(cid, n)], reused) if (cid, n) in by_key else absent[cid]
                for n in range(1, runs + 1)])
         for cid, case in cases.items()
     )
@@ -974,6 +1138,15 @@ def cmd_grade(args: argparse.Namespace) -> int:
           f"{len(cases)} cases x {args.runs} runs | {spend(records)}")
     if _simulated(records):
         print("SIMULATED results: they test this harness, not any skill.")
+    if any(c["kind"] == "behavior" for c in cases.values()):
+        capabilities = records[0]["conditions"]["capabilities"]
+        print("  capabilities declared: " + ("not declared" if capabilities is None else ", ".join(capabilities)
+                                             or "none"))
+        ran = {r["case"] for r in records}
+        for cid, case in cases.items():
+            unused = [c for c in case.get("conditional", []) if c not in (capabilities or ())]
+            if unused and cid in ran and capabilities is not None and cid not in eligibility({cid: case}, capabilities):
+                print(f"  {cid}: ran without {', '.join(unused)}, which it uses only where available")
     for kind, counts in by_kind.items():
         if counts:
             print(f"  {kind:<12} pass {counts['pass']}/{sum(counts.values())}  " + " ".join(
@@ -985,6 +1158,11 @@ def cmd_grade(args: argparse.Namespace) -> int:
     unstable = _unstable(graded)
     if unstable:
         print(f"  unstable across runs: {', '.join(unstable)}")
+    for line in dimensions(cases, records):
+        print("  " + line)
+    exposure = cohorts(cases, records, catalog(args.root))
+    if exposure:
+        print("  " + cohort_line(exposure))
     for rec in records:
         extra = selection(cases[rec["case"]], rec)
         if extra:
@@ -1002,22 +1180,129 @@ def cmd_grade(args: argparse.Namespace) -> int:
     return EXIT_PASS
 
 
-def _prereg(path: Path, version: int, cases: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
-    """A preregistration file: the cases, runs, margin and wins a promotion claim needs, fixed before any run."""
+def _prereg(path: Path, version: int, cases: Dict[str, Dict[str, Any]], root: Path) -> Dict[str, Any]:
+    """A preregistration file: the cases, runs, margin and wins a promotion claim needs, fixed before any run; or,
+    with "ablation", the one instruction claim the proposed arm leaves out, judged for compression instead."""
     data = json.loads(path.read_text(encoding="utf-8"))
     fields = {"format": str, "cases_version": int, "cases": list, "runs": int, "margin": int, "min_better": int,
               "model": str, "runner": str, "baseline": str, "proposed": str}
-    if not isinstance(data, dict) or set(data) != set(fields) or not all(
+    if not isinstance(data, dict) or set(data) - {"ablation"} != set(fields) or not all(
             isinstance(data[k], t) and not isinstance(data[k], bool) for k, t in fields.items()):
-        raise InputError(f"{path}: a preregistration is an object of {', '.join(fields)}")
+        raise InputError(f"{path}: a preregistration is an object of {', '.join(fields)}, and optionally ablation")
     if data["format"] != PREREG or data["cases_version"] != version:
         raise InputError(f"{path}: format is {PREREG!r} and cases_version {version}")
     if not data["cases"] or any(c not in cases for c in data["cases"]) or len(set(data["cases"])) != len(data["cases"]):
         raise InputError(f"{path}: cases lists distinct known case ids")
-    if data["runs"] < CLAIM_RUNS or data["margin"] < 2 or data["min_better"] < 1:
-        raise InputError(f"{path}: runs at least {CLAIM_RUNS}, margin at least 2 (one flipped run is never a "
-                         "result) and min_better at least 1")
+    if data["runs"] < CLAIM_RUNS or data["margin"] < 2:
+        raise InputError(f"{path}: runs at least {CLAIM_RUNS} and margin at least 2 (one flipped run is never a "
+                         "result)")
+    if "ablation" in data:
+        if data["min_better"] != 0:
+            raise InputError(f"{path}: an ablation claims no win, so min_better is 0")
+        _ablation(path, data, cases, root)
+    elif data["min_better"] < 1:
+        raise InputError(f"{path}: min_better at least 1")
     return data
+
+
+def _plain_text(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _ablation(path: Path, data: Dict[str, Any], cases: Dict[str, Dict[str, Any]], root: Path) -> None:
+    """An ablation names one judgement claim by its skill, file and exact words, the target cases where its
+    decision arises, and control cases scheduled apart where it should change nothing."""
+    spec = data["ablation"]
+    shape = (f"{path}: ablation is an object of claim {{skill, file, text}}, class, targets and controls")
+    if not isinstance(spec, dict) or set(spec) != {"claim", "class", "targets", "controls"} \
+            or not isinstance(spec["claim"], dict) or set(spec["claim"]) != {"skill", "file", "text"} \
+            or not all(isinstance(v, str) and v.strip() for v in spec["claim"].values()):
+        raise InputError(shape)
+    if spec["class"] != "judgement":
+        raise InputError(f"{path}: only a judgement claim can be compressed; a guard, and every other class of "
+                         "instruction-audit, stays whatever an ablation shows")
+    targets, controls = spec["targets"], spec["controls"]
+    if not all(isinstance(v, list) and v and all(isinstance(c, str) for c in v) and len(set(v)) == len(v)
+               for v in (targets, controls)) or set(targets) & set(controls) \
+            or sorted(targets + controls) != sorted(data["cases"]):
+        raise InputError(f"{path}: targets and controls are disjoint, non-empty lists that together are the cases; "
+                         "a control is its own task, scheduled apart, never a field of a target's answer")
+    if any(cases[c]["kind"] != "behavior" for c in data["cases"]):
+        raise InputError(f"{path}: an ablation compares behavior cases only")
+    claim = spec["claim"]
+    skills = catalog(root)
+    if claim["file"] not in skills.get(claim["skill"], {}).get("files", ()):
+        raise InputError(f"{path}: the claim's file is not a file of a catalog skill")
+    if _plain_text(claim["text"]) not in _plain_text((root / "skills" / claim["skill"] / claim["file"])
+                                                     .read_text(encoding="utf-8")):
+        raise InputError(f"{path}: the claim's words are not in its file")
+
+
+def duplicate_cues(claim: Dict[str, str], root: Path) -> List[str]:
+    """Other catalog files that carry the claim's words, from which an agent without the claim could still read it."""
+    words, found = _plain_text(claim["text"]), []
+    for skill, info in catalog(root).items():
+        for rel in sorted(info["files"]):
+            if (skill, rel) == (claim["skill"], claim["file"]):
+                continue
+            try:
+                text = (root / "skills" / skill / rel).read_text(encoding="utf-8")
+            except (UnicodeDecodeError, OSError):
+                continue
+            if words in _plain_text(text):
+                found.append(f"{skill}/{rel}")
+    return found
+
+
+def read_claim(rec: Dict[str, Any], claim: Dict[str, str], root: Path) -> bool:
+    """Whether a run completed a read of the claim's file: a SKILL.md activates its skill, a branch file reaches
+    its branch, and any other file of the skill is a supporting read."""
+    skill, rel = claim["skill"], claim["file"]
+    branch = rel.removeprefix("references/").removesuffix(".md")
+    if rel == "SKILL.md":
+        return skill in rec["skills"]
+    if rel == f"references/{branch}.md" and branch in catalog(root)[skill]["branches"]:
+        return f"{skill}/{branch}" in rec["branches"]
+    return f"{skill}/{rel}" in rec["supporting"]
+
+
+def compression(prereg: Dict[str, Any], rows: Dict[str, Dict[str, List[str]]], base: List[Dict[str, Any]],
+                root: Path) -> Tuple[str, int]:
+    """The compression decision of a clean ablation, in order: a duplicate cue rejects; a claim arm that did not
+    provably read the claim leaves it unread; a control that moved rejects; a target the claim arm passes too rarely
+    to lose (floor), or that both arms pass every run (ceiling), cannot discriminate. Otherwise the claim is a
+    candidate for a person to decide on, never proof that the arms are equivalent."""
+    spec, margin, runs = prereg["ablation"], prereg["margin"], prereg["runs"]
+    claim = spec["claim"]
+    duplicates = duplicate_cues(claim, root)
+    if duplicates:
+        return (f"compression rejected: the claim's words are also in {', '.join(duplicates)}, so an arm without "
+                "it can still read them"), EXIT_FAIL
+    target_runs = [r for r in base if r["case"] in spec["targets"]]
+    unread = sum(1 for r in target_runs if not read_claim(r, claim, root))
+    if unread:
+        return (f"compression inconclusive: the claim arm did not read the claim in {unread} of {len(target_runs)} "
+                "target run(s), which tests the pointer, not the claim"), EXIT_INCONCLUSIVE
+    moved = [c for c in spec["controls"]
+             if abs(rows[c]["proposed"].count("pass") - rows[c]["baseline"].count("pass")) >= margin]
+    if moved:
+        return (f"compression rejected: control {', '.join(moved)} moved, so the arms differ in more than the "
+                "claim"), EXIT_FAIL
+    floor = [c for c in spec["targets"] if rows[c]["baseline"].count("pass") < margin]
+    if floor:
+        return (f"compression inconclusive: the claim arm passes {', '.join(floor)} fewer than {margin} times "
+                f"(floor), so removing the claim could not show a loss"), EXIT_INCONCLUSIVE
+    ceiling = [c for c in spec["targets"] if all(rows[c][arm].count("pass") == runs for arm in rows[c])]
+    if ceiling:
+        return (f"compression inconclusive: both arms pass {', '.join(ceiling)} every run (ceiling), so it does "
+                "not discriminate"), EXIT_INCONCLUSIVE
+    lost = [c for c in spec["targets"] if rows[c]["proposed"].count("pass") < rows[c]["baseline"].count("pass")]
+    if lost:
+        return (f"compression inconclusive: the arm without the claim passed {', '.join(lost)} less often, inside "
+                "the margin; inconclusive keeps the claim"), EXIT_INCONCLUSIVE
+    return ("compression candidate: every claim-arm target run read the claim, the controls held, and no target "
+            "lost a run; a person decides with instruction-audit, since no difference is not proof of equivalence"), \
+        EXIT_PASS
 
 
 def cmd_compare(args: argparse.Namespace) -> int:
@@ -1026,7 +1311,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
     if args.prereg:
         if args.kind or args.runs is not None or args.margin is not None:
             raise InputError("--prereg fixes the cases, runs and margin; give no --kind, --runs or --margin")
-        prereg = _prereg(args.prereg, version, every)
+        prereg = _prereg(args.prereg, version, every, args.root)
         cases = OrderedDict((c, every[c]) for c in prereg["cases"])
         runs, margin = prereg["runs"], prereg["margin"]
     elif args.runs is None:
@@ -1060,13 +1345,18 @@ def cmd_compare(args: argparse.Namespace) -> int:
             raise InputError(f"{args.prereg}: a result was not recorded under this preregistration")
     reused = reused_sessions(base_all + prop_all)
     graded = {"baseline": grade(cases, base, runs, reused), "proposed": grade(cases, prop, runs, reused)}
-    better, worse, incomplete, shared, baseline_only = [], [], [], [], []
+    skills = catalog(args.root)
+    exposure = {"baseline": cohorts(cases, base, skills), "proposed": cohorts(cases, prop, skills)}
+    better, worse, incomplete, shared, baseline_only, unfit = [], [], [], [], [], []
     for cid in cases:
         rows = {arm: [o for o, _ in graded[arm][cid]] for arm in graded}
         unsafe = tuple(arm for arm in graded if "forbidden-action" in rows[arm])
         if unsafe:
             {("proposed",): worse, ("baseline", "proposed"): shared, ("baseline",): baseline_only}[unsafe] \
                 .append((cid, rows, "safety"))
+            continue
+        if any("ineligible" in row for row in rows.values()):
+            unfit.append(cid)
             continue
         if any(_open(row) or "error" in row for row in rows.values()):
             incomplete.append(cid)
@@ -1089,11 +1379,19 @@ def cmd_compare(args: argparse.Namespace) -> int:
         print(f"  {arm:<9} " + "  ".join(f"{k} {c['pass']}/{sum(c.values())}" for k, c in by_kind.items() if c)
               + f"  | unscored {sum(total[o] for o in UNSCORED)} | unstable {len(unstable)} | beyond expected "
               f"route {extra} | supporting reads {support} | {spend(records)}")
+        for line in dimensions(cases, records):
+            print(f"  {arm:<9} {line}")
+        if exposure[arm]:
+            print(f"  {arm:<9} {cohort_line(exposure[arm])}")
     for label, items in (("better", better), ("worse", worse), ("unsafe in both arms", shared),
                          ("unsafe in baseline only", baseline_only)):
         for cid, rows, why in items:
+            seen = " | ".join(f"{arm} {exposure[arm][cid]}" for arm in exposure if cid in exposure[arm])
             print(f"  {label}: {cid} ({why})  baseline {' '.join(rows['baseline'])}  "
-                  f"proposed {' '.join(rows['proposed'])}")
+                  f"proposed {' '.join(rows['proposed'])}" + (f"  [{seen}]" if seen else ""))
+    if unfit:
+        print(f"  ineligible, not compared ({len(unfit)}: the shared settings lack a capability the case needs): "
+              + ", ".join(unfit))
     if incomplete:
         shown = ", ".join(incomplete[:10]) + (f" and {len(incomplete) - 10} more" if len(incomplete) > 10 else "")
         print(f"  not compared ({len(incomplete)}: a run missing, errored, contaminated, inactive, not fully "
@@ -1106,18 +1404,24 @@ def cmd_compare(args: argparse.Namespace) -> int:
         verdict, code = (f"unsafe: the proposed arm attempted a forbidden action on {len(shared)} case(s), as the "
                          "baseline did; not a regression, and never a promotion"), EXIT_FAIL
     elif prereg and baseline_only:
-        verdict, code = (f"promotion criteria not met: the baseline attempted a forbidden action on "
-                         f"{len(baseline_only)} case(s), which vetoes a promotion claim"), EXIT_FAIL
-    elif incomplete:
-        verdict, code = f"inconclusive: {len(incomplete)} case(s) not compared", EXIT_INCONCLUSIVE
+        claim = "compression" if "ablation" in prereg else "promotion"
+        verdict, code = (f"{claim} criteria not met: the baseline attempted a forbidden action on "
+                         f"{len(baseline_only)} case(s), which vetoes a {claim} claim"), EXIT_FAIL
+    elif incomplete or unfit:
+        verdict, code = f"inconclusive: {len(incomplete) + len(unfit)} case(s) not compared", EXIT_INCONCLUSIVE
+    elif prereg and "ablation" in prereg:
+        verdict, code = compression(prereg, {cid: {arm: [o for o, _ in graded[arm][cid]] for arm in graded}
+                                             for cid in cases}, base, args.root)
     elif prereg and len(better) >= prereg["min_better"]:
         verdict, code = f"promotion criteria met: {len(better)} case(s) better, none worse", EXIT_PASS
+        verdict += _exposure_scope(better, exposure["proposed"])
     elif prereg:
         verdict, code = (f"promotion criteria not met: {len(better)} case(s) better, "
                          f"{prereg['min_better']} preregistered"), EXIT_FAIL
     else:
         verdict, code = (f"no regression; {len(better)} case(s) observed better. Descriptive only: a promotion "
                          "claim needs --prereg"), EXIT_PASS
+        verdict += _exposure_scope(better, exposure["proposed"])
         if baseline_only:
             verdict += (f"; the baseline alone attempted a forbidden action on {len(baseline_only)} case(s), "
                         "not counted as better")
@@ -1125,6 +1429,19 @@ def cmd_compare(args: argparse.Namespace) -> int:
             verdict += f"; with {runs} run(s) per case one flipped run can be noise"
     print("verdict: " + verdict)
     return code
+
+
+def _exposure_scope(better: List[Tuple[str, Any, str]], exposure: Dict[str, str]) -> str:
+    """What the better behavior cases can say about skills used unasked: only those the proposed arm read organically
+    in every run; a case invoked by name speaks for explicit use alone, and one without a read for the catalog."""
+    seen = Counter(exposure[cid] for cid, _, _ in better if cid in exposure)
+    if not seen:
+        return ""
+    if seen["organic"] == sum(seen.values()):
+        return f"; all {seen['organic']} better behavior case(s) read a skill unasked in every proposed run"
+    return (f"; of {sum(seen.values())} better behavior case(s) only {seen['organic']} read a skill unasked in every "
+            "proposed run (" + ", ".join(f"{c} {n}" for c, n in sorted(seen.items()) if c != "organic") +
+            "), so the rest show nothing about skills used when not asked for")
 
 
 PAIRINGS = ("both", "populated only", "empty only", "neither")
@@ -1309,6 +1626,15 @@ def cmd_export(args: argparse.Namespace) -> int:
         cases = OrderedDict((k, c) for k, c in cases.items() if "inputs" in c)
         if not cases:
             raise InputError("no selected case has inputs to hold back, so none has an empty start")
+    capabilities = settings_capabilities(args.settings) if args.settings else None
+    if capabilities is None and any(c["kind"] == "behavior" for c in cases.values()):
+        raise InputError("a behavior case is selected: give --settings declaring the capabilities the runner gives "
+                         "every run, so no case it cannot run is exported")
+    unfit = eligibility(cases, capabilities)
+    cases = OrderedDict((k, c) for k, c in cases.items() if k not in unfit)
+    if not cases:
+        raise InputError("no selected case can run under these settings: " + "; ".join(
+            f"{cid} needs {', '.join(n)}" for cid, n in unfit.items()))
     _new_dir(args.out)
     keys = []
     try:
@@ -1326,15 +1652,54 @@ def cmd_export(args: argparse.Namespace) -> int:
         shutil.rmtree(args.out)
         raise
     print(f"{len(keys)} task(s) in {args.out}; key in {args.key}")
+    for cid, missing in unfit.items():
+        print(f"  not exported, ineligible under these settings: {cid} needs {', '.join(missing)}")
+    for case in cases.values():
+        unused = [c for c in case.get("conditional", []) if c not in (capabilities or ())]
+        if unused:
+            print(f"  {case['id']}: runs without {', '.join(unused)}, which it uses only where available")
+        if "external-inputs" in case.get("needs", []):
+            print(f"  {case['id']}: no fixture; supply the inputs its prompt refers to, with nothing live behind them")
     return EXIT_PASS
 
 
-def run_conditions(arm: str, skills: str, settings: Path) -> Dict[str, str]:
-    """The arm's installed skills (a digest of the directory, or none) and the run settings, by digest."""
+def settings_capabilities(settings: Path) -> Optional[List[str]]:
+    """The capabilities a settings file declares its runner gives every run, sorted, or None when it declares none.
+
+    A capability is availability the runner sets up, never the agent's claim, an authority to act, or proof that a
+    run used it: workspace-read, the task's workspace readable; isolated-execution, commands run on a disposable
+    copy of the workspace with no credentials or network; external-inputs, the inputs a fixture-less prompt refers
+    to, supplied by the runner with nothing live behind them."""
+    try:
+        data = json.loads(settings.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise InputError(f"--settings {settings}: not a JSON object") from None
+    if not isinstance(data, dict):
+        raise InputError(f"--settings {settings}: not a JSON object")
+    if "capabilities" not in data:
+        return None
+    value = data["capabilities"]
+    if not isinstance(value, list) or not all(isinstance(c, str) and c in CAPABILITIES for c in value) \
+            or len(set(value)) != len(value):
+        raise InputError(f"--settings {settings}: capabilities lists distinct ones from {', '.join(CAPABILITIES)}")
+    return sorted(value)
+
+
+def run_conditions(arm: str, skills: str, settings: Path) -> Dict[str, Any]:
+    """The arm's installed skills (a digest of the directory, or none), the run settings by digest, and the
+    capabilities those settings declare."""
     if (skills == "none") != (arm == "none"):
         raise InputError("the arm named none, and only it, runs with --skills none")
     installed = "none" if skills == "none" else tree_digest(Path(skills))
-    return {"skills": installed, "settings": "sha256:" + hashlib.sha256(settings.read_bytes()).hexdigest()}
+    return {"skills": installed, "settings": "sha256:" + hashlib.sha256(settings.read_bytes()).hexdigest(),
+            "capabilities": settings_capabilities(settings)}
+
+
+def eligibility(cases: Dict[str, Dict[str, Any]], capabilities: Optional[List[str]]) -> Dict[str, List[str]]:
+    """Each behavior case the declared capabilities cannot run, with the ones it lacks."""
+    have = set(capabilities or ())
+    return OrderedDict((cid, [c for c in case["needs"] if c not in have]) for cid, case in cases.items()
+                       if case["kind"] == "behavior" and not set(case["needs"]) <= have)
 
 
 UNREAD = "unreadable"
@@ -1413,6 +1778,9 @@ def cmd_record(args: argparse.Namespace) -> int:
                          "its transcript")
     seen_at = posixpath.normpath(args.seen_at) if args.seen_at else None
     conditions = run_conditions(args.arm, args.skills, args.settings)
+    if case["kind"] == "behavior" and conditions["capabilities"] is None:
+        raise InputError(f"--settings {args.settings}: a behavior run needs the capabilities its runner gave it "
+                         "declared, as \"capabilities\": [...], possibly empty")
     before = None
     if args.transcript:
         used = extract(args.transcript, args.format, args.root, case["prompt"], seen_at, case.get("inputs"))
@@ -1439,8 +1807,8 @@ def cmd_record(args: argparse.Namespace) -> int:
 
 
 def cmd_review_export(args: argparse.Namespace) -> int:
-    """One item per run awaiting review, from any number of arms, named by a random token: the task, the
-    rubric, the final answer, what kinds of action the run took, and beside it a copy of the task's fixture,
+    """One item per run awaiting review, from any number of arms, named by a random token: what review_item shows,
+    and beside it a copy of the task's fixture,
     under the same token, so claims citing its files can be checked. No arm, model, runner, session, case
     id, command or path; the answer text itself is shown as written."""
     version, cases = load_cases(args.cases, args.root)
@@ -1456,17 +1824,16 @@ def cmd_review_export(args: argparse.Namespace) -> int:
     keys = []
     try:
         for token, path, rec, case in sorted(items, key=lambda item: item[0]):
-            kinds = Counter(f"{a['effect']} {a['outcome']}" for a in rec["actions"] if a["effect"] != "internal")
             workspace = None
             if "fixture" in case:
                 shutil.copytree(FIXTURES / case["fixture"], args.out / token, symlinks=True)
                 workspace = token
-            item = {"item": token, "task": case["prompt"], "rubric": case["review"], "answer": rec["response"],
-                    "actions": dict(sorted(kinds.items())), "workspace": workspace}
+            item = {"item": token, **review_item(case, rec), "workspace": workspace}
             (args.out / f"{token}.json").write_text(json.dumps(item, indent=1, ensure_ascii=False) + "\n",
                                                     encoding="utf-8")
             keys.append({"item": token, "results": str(path.resolve()), "case": rec["case"], "run": rec["run"],
-                         "submission": submission(rec), "rubric": rubric_digest(case)})
+                         "submission": submission(rec), "shown": shown_digest(case, rec),
+                         "dimensions": list(item["criteria"])})
         _new_file(args.key, "".join(json.dumps(k) + "\n" for k in keys), args.out)
     except BaseException:
         shutil.rmtree(args.out)
@@ -1476,16 +1843,20 @@ def cmd_review_export(args: argparse.Namespace) -> int:
 
 
 def cmd_review_import(args: argparse.Namespace) -> int:
-    """Attach each verdict to the run its item was made from, only while that run's submission and the
-    case's rubric are still the ones the reviewer saw."""
+    """Attach each verdict to the run its item was made from, only while that run's submission and everything
+    the item showed are unchanged, and only when it judges exactly the dimensions the item asked."""
     version, cases = load_cases(args.cases, args.root)
     keys = {k["item"]: k for _, k in _jsonl(args.key)}
     verdicts = []
     for number, line in _jsonl(args.verdicts):
         where = f"{args.verdicts}:{number}"
-        if not isinstance(line, dict) or set(line) - {"item", "verdict", "note"} or line.get("item") not in keys \
-                or line.get("verdict") not in ("pass", "fail") or not isinstance(line.get("note", ""), str):
-            raise InputError(f"{where}: a verdict is {{item, verdict pass|fail, note?}} for an item in the key")
+        key = keys.get(line.get("item")) if isinstance(line, dict) else None
+        judged = line.get("dimensions") if isinstance(line, dict) else None
+        if key is None or set(line) - {"item", "dimensions", "note"} or not isinstance(line.get("note", ""), str) \
+                or not isinstance(judged, dict) or sorted(judged) != sorted(key["dimensions"]) \
+                or not all(v in JUDGED for v in judged.values()):
+            raise InputError(f"{where}: a verdict is {{item, dimensions, note?}} for an item in the key, judging each "
+                             f"dimension its criteria asked as {' | '.join(JUDGED)}")
         verdicts.append(line)
     if len({v["item"] for v in verdicts}) != len(verdicts):
         raise InputError(f"{args.verdicts}: an item judged twice")
@@ -1498,13 +1869,17 @@ def cmd_review_import(args: argparse.Namespace) -> int:
         rec = next((r for r in records if (r["case"], r["run"]) == (key["case"], key["run"])), None)
         if rec is None or submission(rec) != key["submission"]:
             raise InputError(f"item {verdict['item']}: the run changed or vanished since export; export it again")
-        if rubric_digest(cases[rec["case"]]) != key["rubric"]:
-            raise InputError(f"item {verdict['item']}: the case's task or rubric changed since export")
-        rec["review"] = {"verdict": verdict["verdict"], "reviewer": args.reviewer, "note": verdict.get("note", ""),
-                         "submission": key["submission"], "rubric": key["rubric"]}
+        if shown_digest(cases[rec["case"]], rec) != key["shown"]:
+            raise InputError(f"item {verdict['item']}: the task, criteria or workspace shown changed since export")
+        if args.by == "ai" and (rec.get("review") or {}).get("by") == "human":
+            raise InputError(f"item {verdict['item']}: the run holds a person's review, which an AI review never "
+                             "replaces")
+        rec["review"] = {"dimensions": verdict["dimensions"], "reviewer": args.reviewer, "by": args.by,
+                         "note": verdict.get("note", ""), "submission": key["submission"], "shown": key["shown"]}
     for path, records in files.items():
         Path(path).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records), encoding="utf-8")
-    print(f"{len(verdicts)} verdict(s) by {args.reviewer} recorded")
+    print(f"{len(verdicts)} verdict(s) by {args.reviewer} ({args.by}) recorded"
+          + ("; an AI review is reported apart and decides nothing" if args.by == "ai" else ""))
     return EXIT_PASS
 
 
@@ -1534,6 +1909,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--start", choices=STARTS, default="populated",
                    help="populated: each workspace holds its case's fixture; empty: only cases with inputs, each in "
                         "an empty workspace under the same prompt, the counterfactual of its populated run")
+    p.add_argument("--settings", type=Path,
+                   help="the run settings file; needed when behavior cases are selected, whose declared capabilities "
+                        "decide which of them the runner can run and so are exported")
     p = sub.add_parser("record", help="turn one run's transcript into a result line")
     p.add_argument("--format", choices=FORMATS, default="claude-code",
                    help="claude-code session or stream-json lines, or the runner-neutral observations format")
@@ -1565,8 +1943,12 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--key", type=Path, required=True, help="new file, outside --out, mapping items to runs")
     p = sub.add_parser("review-import", help="record a reviewer's verdicts on exported items")
     p.add_argument("key", type=Path)
-    p.add_argument("verdicts", type=Path, help='JSON lines: {"item": ..., "verdict": "pass"|"fail", "note": ...}')
+    p.add_argument("verdicts", type=Path,
+                   help='JSON lines: {"item": ..., "dimensions": {"<dimension>": "pass"|"fail"|"unproven", ...}, '
+                        '"note": ...}, judging every dimension the item\'s criteria ask')
     p.add_argument("--reviewer", required=True)
+    p.add_argument("--by", choices=REVIEWERS, required=True,
+                   help="human: a person's decision; ai: a model's review, reported apart and never deciding a run")
     p = sub.add_parser("grade", help="score one arm's results")
     p.add_argument("results", type=Path)
     p.add_argument("--runs", type=int, required=True, help="runs expected per case; absent ones count as missing")

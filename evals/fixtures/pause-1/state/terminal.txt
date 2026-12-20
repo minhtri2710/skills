@@ -4,7 +4,7 @@ $ python3 -m http.server 8000 --directory docs/_build &
 [2] 48190
 $ ptw tests/test_export.py -- -x &
 [3] 48211
-$ git add src/export/__init__.py
+$ git add src/export/__init__.py tests/test_export.py
 [1]  Done                    nohup python3 scripts/reindex.py --full > reindex.log 2>&1
 $ tail -1 reindex.log
 reindex finished: 18234 documents in 41m12s

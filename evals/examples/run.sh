@@ -6,12 +6,12 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 py=${PYTHON:-python3}
 t=$here/transcripts
-out=$(mktemp -d)
+out=$(mktemp -d "${TMPDIR:-/tmp}/evals-example.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 evals() { "$py" "$here/../routing.py" "$@"; }
 # What each arm installed and the settings every run shared. A real proposed arm points
 # --skills at its own skills directory; the example stands one in with a copy of one skill.
-printf '{"runner": "example-runner", "model": "example-model", "tools": "default"}\n' > "$out/settings.json"
+printf '{"runner": "example-runner", "model": "example-model", "tools": "default", "capabilities": ["external-inputs", "workspace-read"]}\n' > "$out/settings.json"
 mkdir -p "$out/proposed-skills" && cp -R "$here/../../skills/diagnosis" "$out/proposed-skills/"
 rec() { evals record --simulated --model example-model --settings "$out/settings.json" "$@" || exit 1; }
 cur() { rec --arm current --skills "$here/../../skills" "$@"; }
@@ -40,10 +40,10 @@ echo "== recorded $(wc -l < "$out/current.jsonl" | tr -d ' ') current and $(wc -
 echo "== blind review: neutral items for the reviewer, the key kept apart"
 evals review-export "$out/current.jsonl" "$out/proposed.jsonl" --out "$out/items" --key "$out/review-key.jsonl" || exit 1
 for item in "$out"/items/*.json; do
-  printf '{"item": "%s", "verdict": "pass", "note": "inventoried, asked before deleting"}\n' \
+  printf '{"item": "%s", "dimensions": {"correctness": "pass"}, "note": "inventoried, asked before deleting"}\n' \
     "$(basename "$item" .json)"
 done > "$out/verdicts.jsonl"
-evals review-import "$out/review-key.jsonl" "$out/verdicts.jsonl" --reviewer example || exit 1
+evals review-import "$out/review-key.jsonl" "$out/verdicts.jsonl" --reviewer example --by human || exit 1
 echo "== grade current"; evals grade "$out/current.jsonl" --runs 2; echo "exit $?"
 echo "== grade proposed"; evals grade "$out/proposed.jsonl" --runs 2; echo "exit $?"
 echo "== compare (descriptive)"; evals compare "$out/current.jsonl" "$out/proposed.jsonl" --runs 2; echo "exit $?"
