@@ -32,10 +32,19 @@ Prioritize usable structure before decoration:
   the `motion-design` branch
 - for a surface used in a phone browser or installed as a web app, apply
   [`mobile-web.md`](mobile-web.md)
+- open a content or workspace surface (dashboard, docs, news, tool, resume) directly
+  into live content, not behind a marketing hero
+- type: at most 2 font families (`font-variant-numeric: tabular-nums` for numbers, not
+  a third monospace face) and at most 3 body sizes (4 in a dense data table); prose
+  `<= 65ch`; heading `line-height` not below `1.1` where diacritics (Vietnamese) can collide
+- omit eyebrow kickers above headings, decorative non-interactive chips or badges,
+  card-in-card nesting, and `transition: all`
 
 Inspect the rendered result at the representative viewports required by the change
 and exercise the primary affected workflow. Render the data-driven text and
 lists the change touches with the longest and shortest values the schema allows,
-an optional value missing, and zero, one, and many items. Do not add a separate
+an optional value missing, and zero, one, and many items. Check desktop, above and
+below the fold, and `390x844` mobile, with whatever browser or screenshot tool is
+available. Do not add a separate
 verification ceremony or unrelated cleanup. If rendered inspection is
 unavailable, report that limitation without claiming visual completion.
