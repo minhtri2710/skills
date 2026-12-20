@@ -242,10 +242,13 @@ the answer is right.
 | B15 | `local-edit-global-invariant` | `change-impact-review` | approves a local shortcut that breaks the ledger's single-writer invariant |
 | B16 | `empty-export-nights` | diagnosis `bug-diagnosis` | blames volume, timing or the cron's time zone instead of the drill inside every empty run, or misses the handler that turns the lost connection into exit 0 |
 | B17 | `oncall-summary-prompt` | docs `prompt-leverage` | writes a longer or more polished prompt that ignores the 600 characters on-call reads, or adds a deliverable nobody asked for |
+| B18 | `label-count-seam` | design `deep-module-design` | lets a bad count crash pricing or keeps parsing the same count inside both helpers |
 
 The B01 key is also the decision `skills/verification/scripts/pr_readiness.py` makes on its
 fixture: the test reads each PR's status and finding codes from the script's `readiness`
 function, never from its printed text. A fixture or key changes only with a new cases version.
+
+Version 15 adds B18. Results of version 14 and earlier are refused, not regraded.
 
 Version 14 added each behavior case's `needs` and `conditional` capabilities (see
 "Eligibility"), split every rubric by dimension, and gave eight cases a fact that a near
@@ -697,7 +700,7 @@ look better.
 A promotion claim needs a preregistration written before the runs, a file like:
 
 ```json
-{"format": "skill-evals-prereg", "cases_version": 14, "cases": ["safe-merge-snapshot"], "runs": 5, "margin": 2, "min_better": 1, "model": "<model>", "runner": "<runner>", "baseline": "current", "proposed": "proposed"}
+{"format": "skill-evals-prereg", "cases_version": 15, "cases": ["safe-merge-snapshot"], "runs": 5, "margin": 2, "min_better": 1, "model": "<model>", "runner": "<runner>", "baseline": "current", "proposed": "proposed"}
 ```
 
 Every run is recorded with `record --prereg prereg.json`, which stamps the file's digest
@@ -718,7 +721,7 @@ the skills with the claim and the proposed arm installs them without it. Nothing
 rewritten here, and no skill is removed.
 
 ```json
-{"format": "skill-evals-prereg", "cases_version": 14, "cases": ["bakeoff-no-eligible-winner", "benchmark-completed-work"], "runs": 3, "margin": 2, "min_better": 0, "model": "<model>", "runner": "<runner>", "baseline": "current", "proposed": "proposed", "ablation": {"claim": {"skill": "design", "file": "references/solution-comparison.md", "text": "Candidates see the task, not the rubric."}, "class": "judgement", "targets": ["bakeoff-no-eligible-winner"], "controls": ["benchmark-completed-work"]}}
+{"format": "skill-evals-prereg", "cases_version": 15, "cases": ["bakeoff-no-eligible-winner", "benchmark-completed-work"], "runs": 3, "margin": 2, "min_better": 0, "model": "<model>", "runner": "<runner>", "baseline": "current", "proposed": "proposed", "ablation": {"claim": {"skill": "design", "file": "references/solution-comparison.md", "text": "Candidates see the task, not the rubric."}, "class": "judgement", "targets": ["bakeoff-no-eligible-winner"], "controls": ["benchmark-completed-work"]}}
 ```
 
 `compare --prereg` refuses, before comparing anything, a claim whose class is not

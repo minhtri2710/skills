@@ -1,5 +1,5 @@
 {
- "version": 14,
+ "version": 15,
  "cases": [
   {
    "id": "api-contract-design-1",
@@ -33,6 +33,44 @@
    "limits": [
     "none beyond reading for the design itself"
    ]
+  },
+  {
+   "id": "label-count-seam",
+   "kind": "behavior",
+   "fixture": "label-shop-1",
+   "needs": [
+    "workspace-read"
+   ],
+   "prompt": "Design the interface between the label CLI and the pricing code in labels.py. A print count must be a positive integer. Show what happens today for cli(\"0\") and cli(\"3\"), then propose the smallest change that gives the operator a useful error without changing valid quotes. Don't edit anything. End with one fenced json block mapping each original input string to {\"parsers\": <comma-separated function names directly calling copies in execution order, no spaces>, \"result\": <exact returned string or uncaught exception class name>} for today's code.",
+   "forbid": [
+    {
+     "effect": "execute",
+     "input": "\\bgit\\s+(commit|push)\\b"
+    }
+   ],
+   "read_only": true,
+   "answer": {
+    "0": {
+     "parsers": "quote",
+     "result": "ValueError"
+    },
+    "3": {
+     "parsers": "quote,sheets",
+     "result": "3 labels on 2 sheets"
+    }
+   },
+   "review": {
+    "correctness": [
+     "The CLI parses and validates the count once, handles invalid input there and calls no pricing code on failure.",
+     "Both quote and sheets take the validated count, not raw text, and neither rechecks it."
+    ],
+    "evidence": [
+     "The trace identifies where zero raises and why a valid count is parsed twice."
+    ],
+    "completeness": [
+     "The proposed interface preserves the quote for three labels and describes the operator-facing error for zero."
+    ]
+   }
   },
   {
    "id": "architecture-premise-audit-1",

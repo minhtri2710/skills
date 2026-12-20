@@ -31,6 +31,10 @@ locality. Use the terms below exactly in every proposal.
   decision-premise-check.
 - The interface is the test surface. Needing to test past it means the module is
   the wrong shape.
+- At each system boundary (CLI, config, network), parse and validate external
+  input once and handle input errors there. Pass the resulting domain types
+  inward. Internal functions trust those guarantees, not facts that can change
+  after parsing.
 - One adapter is a hypothetical seam; two adapters make it real. Add a port only
   when at least two adapters exist now, typically production and test.
 - Trace a common call and a failure from the caller's side. Count the setup,

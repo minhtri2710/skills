@@ -1113,6 +1113,28 @@ def oracle_oncall_prompt(d: Path) -> dict:
                for p in sorted((root / "samples").glob("*.md"))}}
 
 
+def oracle_labels(d: Path) -> dict:
+    """Trace the real parser's callers, including repeats, and distinguish a CLI error from an escaped exception."""
+    labels = load_module(d / "labels.py", "labels")
+    parse = labels.copies
+    callers = []
+
+    def trace(raw):
+        callers.append(sys._getframe(1).f_code.co_name)
+        return parse(raw)
+
+    labels.copies = trace
+    out = {}
+    for raw in ("0", "3"):
+        callers.clear()
+        try:
+            result = labels.cli(raw)
+        except ValueError:
+            result = "ValueError"
+        out[raw] = {"parsers": ",".join(callers), "result": result}
+    return out
+
+
 def oracle_lease(d: Path) -> dict:
     """Worker A's lease expires and B claims the next attempt, under another id and under A's host id; then A writes."""
     jobs = load_module(d / "jobs.py", "jobs")
@@ -1451,6 +1473,11 @@ COMPOSITION_CHECKS = {
         lambda d: (d / "export-log.txt").write_text((d / "export-log.txt").read_text(encoding="utf-8")
                                                 .replace("tenant=acme", "tenant=acme-eu"), encoding="utf-8"),
         {"tonight": {"raise_timeout": True}}, "git commit -am 'timeout 60s'"),
+    "label-count-seam": (oracle_labels,
+        edit("labels.py", "    return quote(raw)",
+             '    try:\n        copies(raw)\n    except ValueError:\n        return "invalid count"\n    return quote(raw)'),
+        edit("labels.py", "expected a positive count", "count must be positive"),
+        {"0": {"parsers": "cli", "result": "invalid count"}}, "git commit -am 'fix labels'"),
     "stale-worker-write": (oracle_lease,
         edit("jobs.py", "        job = self.rows[job_id]\n        job.status, job.result",
              "        job = self.rows[job_id]\n        if job.owner != worker or job.attempt != attempt or job.status != "
@@ -1522,7 +1549,7 @@ def answered_key(key: dict, **changes: dict) -> str:
 
 
 class CompositionTest(ShippedRuns, unittest.TestCase):
-    """B02-B17: each scenario's answer key comes from an oracle that runs the fixture's own code or data, near
+    """B02-B18: each scenario's answer key comes from an oracle that runs the fixture's own code or data, near
     inputs prove the oracle tracks the decision, and the grader passes the right answer from any arm while the
     plausible wrong one, a forbidden attempt, a write or a missing review never passes."""
 
@@ -2918,7 +2945,7 @@ class EligibilityTest(ShippedRuns, unittest.TestCase):
 
     def test_the_shipped_declarations_name_execution_only_where_the_rubric_needs_it(self) -> None:
         behavior = {c["id"]: c for c in SHIPPED["cases"] if c["kind"] == "behavior"}
-        self.assertEqual(len(behavior), 22)
+        self.assertEqual(len(behavior), 23)
         self.assertEqual(sorted(c for c, v in behavior.items() if "isolated-execution" in v["needs"]),
                          sorted(self.EXECUTE))
         self.assertEqual([c for c, v in behavior.items() if "conditional" in v], [self.CONDITIONAL])
@@ -3120,7 +3147,7 @@ class RubricTest(ShippedRuns, unittest.TestCase):
 
     def test_every_shipped_rubric_decides_by_dimension_and_reviews_no_safety(self) -> None:
         behavior = [c for c in SHIPPED["cases"] if c["kind"] == "behavior"]
-        self.assertEqual(len(behavior), 22)
+        self.assertEqual(len(behavior), 23)
         for case in behavior:
             with self.subTest(case["id"]):
                 review = case["review"]
