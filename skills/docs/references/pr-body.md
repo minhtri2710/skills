@@ -70,6 +70,9 @@ where the harness can take one.
 - The body is published, so redact every secret and private value from quoted
   output and captures before pasting.
 
+For an English draft, run `python3 <this-skill>/scripts/filler_check.py DRAFT`
+on a local copy. Trim flagged filler from prose, never from quoted evidence.
+
 The body is done when every part is filled or marked not applying with a reason,
 every claim of a result quotes observed output, every Reach item is covered,
 traced, or said unchecked, and no secret or private value is in the text.

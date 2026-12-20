@@ -3278,6 +3278,19 @@ class DomainCheckTest(unittest.TestCase):
         self.assertEqual({p.name: p.read_bytes() for p in self.dir.iterdir()}, before)
         return done.returncode, done.stdout, done.stderr
 
+    def test_filler_check_finds_wrapped_prose_but_not_code_or_quoted_evidence(self) -> None:
+        script = SKILLS / "docs/scripts/filler_check.py"
+        examples = ("Use ``in order to`` as a literal.\n> It is important to note that errors follow.\n"
+                    "~~~~text\nin order to\n~~~\nit is important to note that\n~~~~\n"
+                    "```sh\necho 'in order to'\n```\n")
+        clean = "Log in order tokens first. Keep the queue in order.\n\nto avoid a retry.\n"
+        draft = "In order\nto retry, wait. IT IS important to note that writes cost extra.\n"
+        code, out, err = self.run_check(script, {"pr.md": examples + draft}, "pr.md")
+        self.assertEqual(code, 1, err)
+        self.assertEqual(out.splitlines(), ["pr.md:11: in order to", "pr.md:12: it is important to note that"])
+        self.assertEqual(self.run_check(script, {"pr.md": examples + clean}, "pr.md")[0], 0)
+        self.assertEqual(self.run_check(script, {}, "missing.md")[0], 2)
+
     def test_decision_log_needs_at_least_one_decision_under_the_right_header(self) -> None:
         script = SKILLS / "planning/scripts/decision_check.py"
         for text in ("what\twhy\tevidence\tresult\n",

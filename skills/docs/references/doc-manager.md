@@ -61,6 +61,10 @@ Accuracy decides what a sentence says; the reader decides what the document
 includes and in what order. When a document serves two readers with different
 needs, say so in the report instead of blending them.
 
+Check edited English prose with `python3 <this-skill>/scripts/filler_check.py DRAFT`.
+It flags `in order to` and `it is important to note that` by line (exit 1,
+0 for no matches, 2 for an input error). Cut filler, not literal examples.
+
 For any document containing setup, release, deploy, migration, or operational
 steps, read [references/doc-manager-runbook-validation.md](doc-manager-runbook-validation.md)
 and apply its check-only contract to the runbook section. Do not load that
