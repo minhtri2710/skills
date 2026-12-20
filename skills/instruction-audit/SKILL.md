@@ -80,6 +80,24 @@ e. **Check that the claim was tested**: from each run's record, confirm the deci
 f. **Decide by the preregistered rule.** Report every run, including failed and
    excluded ones, and the spread between runs. A difference inside the spread is
    inconclusive, and inconclusive means keep. One win is not a result.
+g. **Shorten or remove a claim only as a compression candidate.** It qualifies when
+   all of these hold:
+   - it is a judgement claim, never a guard;
+   - no other file the agent can read carries the same words;
+   - every with-claim run on a task where the decision arises shows a completed read
+     of the claim's file;
+   - each control is its own task, scheduled apart, not a field of a target's
+     answer, and it did not move;
+   - the with-claim arm neither fails the targets too often to lose (a floor) nor
+     ties the other arm on every run (a ceiling);
+   - the arm without the claim did not do worse;
+   - the evidence is recorded, not simulated, with no forbidden attempt in either
+     arm.
+
+   No difference, or a claim nobody read, is inconclusive, never equivalence. When the
+   project's harness records runs this way, it may check these conditions itself. The
+   word "candidate" means a person decides. Whether the tasks are representative, and
+   whether the remaining text still carries the decision, stays with that person.
 
 Run records and transcripts can hold secrets and personal data: read only the runs
 of this audit, quote no secret, and delete the scratch copies after recording the
