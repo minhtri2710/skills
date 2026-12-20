@@ -10,6 +10,10 @@ out of habit.
 - Never disable zoom with `user-scalable=no` or `maximum-scale=1`. Fix what caused
   the zoom.
 - Desktop device emulation reproduces none of the behaviors below.
+- `python3 <this-skill>/scripts/ui_lint.py PATH...` flags the mechanical ones: zoom
+  lock, ungated `:hover`, unscoped `theme-color`, `viewport-fit` without safe-area
+  padding, `transition: all`, `user-select: none` on `html`/`body`, and motion without
+  a reduced-motion rule.
 
 ## Fixes
 

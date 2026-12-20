@@ -45,6 +45,7 @@ and exercise the primary affected workflow. Render the data-driven text and
 lists the change touches with the longest and shortest values the schema allows,
 an optional value missing, and zero, one, and many items. Check desktop, above and
 below the fold, and `390x844` mobile, with whatever browser or screenshot tool is
-available. Do not add a separate
+available. Run `python3 <this-skill>/scripts/ui_lint.py PATH...` on the changed HTML,
+JSX, TSX, and CSS (read-only; exit 1 lists `file:line: code` findings to fix). Do not add a separate
 verification ceremony or unrelated cleanup. If rendered inspection is
 unavailable, report that limitation without claiming visual completion.

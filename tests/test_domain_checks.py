@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""The skills' offline domain checks (flaky_rates, perf_compare, pause_check, decision_check, filler_check) read a
+"""The skills' offline domain checks (flaky_rates, perf_compare, pause_check, decision_check, filler_check, ui_lint) read a
 record, run nothing and write nothing."""
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -301,6 +302,70 @@ class DomainCheckTest(unittest.TestCase):
         self.assertEqual(oracle_formal(d), key)
         (d / "lease_lock.py").unlink()
         self.assertEqual(oracle_formal(d), {name: {"shows_lease_lock_bug": "unconfirmed"} for name in key})
+
+    def test_ui_lint_flags_each_rule_and_clears_on_the_fix(self) -> None:
+        script = SKILLS / "frontend/scripts/ui_lint.py"
+        meta = '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        motion = "@media (prefers-reduced-motion: reduce) { * { transition: none; } }\n"
+        cases = {
+            "viewport-no-zoom": ('<meta name="viewport" content="width=device-width, user-scalable=no">\n', meta),
+            "viewport-no-zoom-scale": ('<meta name="viewport" content="width=device-width, maximum-scale=1.0">\n',
+                                       '<meta name="viewport" content="width=device-width, maximum-scale=5">\n'),
+            "transition-all": ("a { transition: all .2s; }\n" + motion, "a { transition: color .2s; }\n" + motion),
+            "transition-all-class": ('<div class="transition-all"></div>\n', '<div class="transition-colors"></div>\n'),
+            "body-user-select-none": ("body { user-select: none; }\n", "button { user-select: none; }\n"),
+            "ungated-hover": ("a:hover { color: red; }\n",
+                              "@media (hover: hover) and (pointer: fine) { a:hover { color: red; } }\n"),
+            "theme-color-unscoped": ('<meta name="theme-color" content="#fff">\n',
+                                     '<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fff">\n'),
+            "missing-reduced-motion": ("a { transition: color .2s; }\n@keyframes spin { to { opacity: 0; } }\n",
+                                       "a { transition: color .2s; }\n" + motion),
+        }
+        for name, (bad, good) in cases.items():
+            code_name = name.rsplit("-", 1)[0] if name in {"viewport-no-zoom-scale", "transition-all-class"} else name
+            suffix = "css" if bad.rstrip().endswith(("}", "}\n")) and "<" not in bad else "html"
+            with self.subTest(name):
+                code, out, err = self.run_check(script, {f"page.{suffix}": bad}, f"page.{suffix}")
+                self.assertEqual(code, 1, err)
+                self.assertEqual([line.split(": ")[1] for line in out.splitlines()], [code_name])
+                self.assertEqual(self.run_check(script, {f"page.{suffix}": good}, f"page.{suffix}")[0:2], (0, ""))
+
+    def test_ui_lint_reports_file_and_line(self) -> None:
+        css = "a { color: red; }\n\nb:hover { color: red; }\n"
+        code, out, _ = self.run_check(SKILLS / "frontend/scripts/ui_lint.py", {"s.css": css}, "s.css")
+        self.assertEqual((code, out.splitlines()[0].split(": ")[:2]), (1, ["s.css:3", "ungated-hover"]))
+
+    def test_ui_lint_ignores_commented_out_examples(self) -> None:
+        html = ('<!-- <meta name="viewport" content="user-scalable=no"> <meta name="theme-color" content="#fff"> -->\n'
+                '<style>/* a:hover { transition: all 1s; } body { user-select: none; } */</style>\n')
+        css = "/* a:hover { transition: all 1s; }\n@keyframes x { to { opacity: 0; } } */\n"
+        script = SKILLS / "frontend/scripts/ui_lint.py"
+        self.assertEqual(self.run_check(script, {"p.html": html, "p.css": css}, "p.html", "p.css")[0:2], (0, ""))
+
+    def test_ui_lint_matches_safe_area_across_the_checked_files(self) -> None:
+        script = SKILLS / "frontend/scripts/ui_lint.py"
+        cover = '<meta name="viewport" content="width=device-width, viewport-fit=cover">\n'
+        inset = ".bar { padding-top: env(safe-area-inset-top, 0px); }\n"
+        site = {"site/index.html": cover, "site/css/app.css": inset}
+        self.assertEqual(self.run_check(script, site, "site")[0:2], (0, ""))
+        code, out, _ = self.run_check(script, {"site/index.html": cover, "site/css/app.css": "a { color: red; }\n"}, "site")
+        self.assertEqual((code, [line.split(": ")[1] for line in out.splitlines()]), (1, ["safe-area-mismatch"]))
+        code, out, _ = self.run_check(script, {"site/index.html": "<p></p>\n", "site/app.css": inset}, "site")
+        self.assertEqual((code, [line.split(": ")[1] for line in out.splitlines()]), (1, ["safe-area-mismatch"]))
+        self.assertEqual(self.run_check(script, {"app.css": inset}, "app.css")[0], 0)
+        code, out, _ = self.run_check(script, {"vendored/node_modules/x.css": "a:hover { color: red; }\n", "vendored/ok.css": ""}, "vendored")
+        self.assertEqual((code, out), (0, ""))
+
+    def test_ui_lint_accepts_the_mobile_web_baseline_and_refuses_bad_input(self) -> None:
+        script = SKILLS / "frontend/scripts/ui_lint.py"
+        baseline = (SKILLS / "frontend/references/mobile-web.md").read_text(encoding="utf-8").split("## Baseline")[1]
+        fences = re.findall(r"```(html|css)\n(.*?)```", baseline, re.S)
+        self.assertEqual([kind for kind, _ in fences], ["html", "css"])
+        html, css = (text for _, text in fences)
+        code, out, err = self.run_check(script, {"index.html": html, "app.css": css}, "index.html", "app.css")
+        self.assertEqual((code, out), (0, ""), err)
+        self.assertEqual(self.run_check(script, {}, "missing.css")[0], 2)
+        self.assertEqual(self.run_check(script, {"notes.md": "x"}, "notes.md")[0], 2)
 
 
 if __name__ == "__main__":
