@@ -40,7 +40,9 @@ log (`file:bench.txt`) or the actual command and exit status (`cmd:make test exi
 
 Before handoff run `python3 <this-skill>/scripts/decision_check.py LOG`.
 Exit 0 means every row has all four fields and a command citation or an existing
-file other than the log. It never runs the commands. Check each result against
+file other than the log inside the log's directory (`file:../x` is rejected).
+Every invalid row is reported and the exit code is the highest one found. It
+never runs the commands. Check each result against
 the actual evidence; a well-formed citation alone cannot prove it.
 
 ## Decisions: where the project keeps them
