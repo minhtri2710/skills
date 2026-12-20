@@ -3278,6 +3278,34 @@ class DomainCheckTest(unittest.TestCase):
         self.assertEqual({p.name: p.read_bytes() for p in self.dir.iterdir()}, before)
         return done.returncode, done.stdout, done.stderr
 
+    def test_decision_log_needs_at_least_one_decision_under_the_right_header(self) -> None:
+        script = SKILLS / "planning/scripts/decision_check.py"
+        for text in ("what\twhy\tevidence\tresult\n",
+                     "what\tresult\tevidence\twhy\ntry again\tfailed\tcmd:test exit=1\ttimeout\n"):
+            with self.subTest(text=text):
+                self.assertEqual(self.run_check(script, {"log": text}, "log")[0], 1)
+        self.assertEqual(self.run_check(script, {}, "absent")[0], 2)
+
+    def test_decision_log_requires_evidence_for_each_result_without_running_commands(self) -> None:
+        script = SKILLS / "planning/scripts/decision_check.py"
+        header = "what\twhy\tevidence\tresult\n"
+        first = "drop cache\tslower\tfile:timings.txt\treverted\n"
+        second = "keep stream\tbounded RAM\tcmd:python bench.py > out exit=0\tpassed\n"
+        for row, expected in (
+            (second, 0), (second.replace("bounded RAM", "lower peak memory"), 0),
+            (second.replace("bounded RAM", "  "), 1), ("retry\ttimeout\tfile:timings.txt\n", 1),
+            ("retry\ttimeout\t\tpassed\n", 1), ("retry\ttimeout\tlooks green\tpassed\n", 3),
+            ("retry\ttimeout\tcmd: exit=0\tpassed\n", 3), ("retry\ttimeout\tcmd:make test\tpassed\n", 3),
+            (second.replace("exit=0", "exit=256"), 3), (first.replace("timings.txt", "missing.txt"), 4),
+            (first.replace("timings.txt", "."), 4), (first.replace("timings.txt", "decisions.tsv"), 4),
+        ):
+            with self.subTest(row=row):
+                code, _, err = self.run_check(script, {"timings.txt": "10s -> 12s", "decisions.tsv": header + first + row},
+                                              "decisions.tsv")
+                self.assertEqual(code, expected, err)
+                if expected:
+                    self.assertIn(":3:", err)
+
     def flaky(self, rows: list, *args: str) -> tuple:
         text = "test,pair,revision,result\n" + "".join(
             f"t,{pair},{side},{result}\n" for pair, (base, fixed) in enumerate(rows, 1)

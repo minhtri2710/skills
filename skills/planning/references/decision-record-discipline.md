@@ -30,6 +30,19 @@ shipped, the rest cancelled: delivered or cancelled?). Cross-check claims agains
 the code and surface contradictions ("the glossary says partial cancellation
 exists; the code cancels whole orders").
 
+## Decision trail for long or unattended work
+
+Keep a local `decisions.tsv` in the run directory so a reviewer can retrace
+choices and reversals. This is not a permanent project record. Leave delivery
+gates in their ledger. Use a tab-separated header `what`, `why`, `evidence`,
+`result` and one single-line row per decision. Cite an artifact relative to the
+log (`file:bench.txt`) or the actual command and exit status (`cmd:make test exit=1`).
+
+Before handoff run `python3 <this-skill>/scripts/decision_check.py LOG`.
+Exit 0 means every row has all four fields and a command citation or an existing
+file other than the log. It never runs the commands. Check each result against
+the actual evidence; a well-formed citation alone cannot prove it.
+
 ## Decisions: where the project keeps them
 
 Record a decision only when all three hold:
