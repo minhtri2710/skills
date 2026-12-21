@@ -80,7 +80,7 @@ traced, or said unchecked, and no secret or private value is in the text.
 ## Neighbours
 
 - Posting the text, opening the request, changing its state, or merging it:
-  `paseo-delivery-workflow` or `agent-delivery-workflow` where the work runs
+  `agent-delivery-workflow` where the work runs
   under one, otherwise the forge tool in use. Where a workflow turns the body
   into a commit message, its form for the message wins over this skill's.
 - Whether the change does what its spec asked: `spec-conformance-review` (`verification` skill).

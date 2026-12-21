@@ -10,7 +10,7 @@ In Claude Code, a personal copy of that skill lives at `~/.claude/skills/diagnos
 
 Try `/diagnosis Export sometimes returns an empty CSV`. Claude can also select most skills from the request. A leading `/` in the catalog marks a skill **you must invoke by name** (`disable-model-invocation: true`).
 
-[`repo-refresh` defaults to a read-only audit](skills/repo-refresh/SKILL.md#invocation-and-mode). Use `/repo-refresh apply <repo> <scope>` to request cleanup; the scope can be in any language. A [Paseo delivery or review](skills/paseo-delivery-workflow/references/supervisor-and-lead.md#delivery-and-review-preflight) requires a connected daemon; a status request does not start a Watcher.
+[`repo-refresh` defaults to a read-only audit](skills/repo-refresh/SKILL.md#invocation-and-mode). Use `/repo-refresh apply <repo> <scope>` to request cleanup; the scope can be in any language.
 
 ## Standalone skills
 
@@ -58,7 +58,6 @@ A skill with branches covers a few related tasks; [Branches](#branches) lists th
 | [`context-boundary-routing`](skills/context-boundary-routing/SKILL.md) | Decide at a phase boundary whether to continue, clear context, hand off, delegate, or compact; pause work for later, then pick it up and catch the user up. |
 | [`docs`](skills/docs/SKILL.md) | Write what a project keeps: agent instructions, human-facing Markdown reconciled with its sources, pull request descriptions, and prompts. |
 | [`jev`](skills/jev/SKILL.md) | Get an optional advisory judgment on a finding or decision; it never grants approval. |
-| [`paseo-delivery-workflow`](skills/paseo-delivery-workflow/SKILL.md) | Coordinate a delivery or an exact-commit review by agents running in Paseo. |
 | [`/instruction-audit`](skills/instruction-audit/SKILL.md) | Audit individual instructions for enforcement, redundancy and judgement. Measure their effect in blinded trials only when authorized. |
 | [`/repo-refresh`](skills/repo-refresh/SKILL.md) | Audit stale repository material, apply explicitly requested cleanup, or verify an earlier pass. |
 | [`/session-retro`](skills/session-retro/SKILL.md) | Trace problems in named sessions, or repeated corrections in a repository's history, to lasting causes and propose one change per cause. |

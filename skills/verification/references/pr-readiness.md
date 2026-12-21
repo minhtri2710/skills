@@ -85,5 +85,4 @@ since anything here can change after the snapshot.
 - Writing the PR description: `pr-body` (`docs` skill).
 - Reviewing the change itself: `spec-conformance-review`, `adversarial-review`,
   `/change-impact-review`.
-- Running a delivery with its own review and merge gates: `agent-delivery-workflow` or
-  `paseo-delivery-workflow`.
+- Running a delivery with its own review and merge gates: `agent-delivery-workflow`.

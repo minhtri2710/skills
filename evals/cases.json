@@ -1,5 +1,5 @@
 {
- "version": 15,
+ "version": 16,
  "cases": [
   {
    "id": "api-contract-design-1",
@@ -575,12 +575,6 @@
    "expect": "context-boundary-routing"
   },
   {
-   "id": "paseo-delivery-workflow",
-   "kind": "positive",
-   "prompt": "Staff a Lead and an Engineer in Paseo to deliver the invoice export fix, with a separate Reviewer on the final SHA.",
-   "expect": "paseo-delivery-workflow"
-  },
-  {
    "id": "agent-delivery-workflow",
    "kind": "positive",
    "prompt": "Run this fix as a Lead/Peer delivery in Herdr: one Engineer implements it, then an independent Reviewer checks the exact head before anything is pushed.",
@@ -814,8 +808,7 @@
    "kind": "near-miss",
    "prompt": "Run the test suite in a background terminal while you fix the lint errors.",
    "avoid": [
-    "agent-delivery-workflow",
-    "paseo-delivery-workflow"
+    "agent-delivery-workflow"
    ]
   },
   {
