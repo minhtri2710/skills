@@ -46,6 +46,7 @@ def _block(run_dir: Path, seat: str, threshold: int, slug: str) -> str:
     required = [state_root.context_pack(slug), state_root.ledger(slug), state_root.notebook(slug)]
     if not run_dir.is_dir() or not all(p.is_file() for p in required):
         raise runtimes.Unavailable(f"threshold {threshold} remains pending; prompt not attempted")
+    continuity = _DOCTRINE / "continuity.md"
     lead, supervisor, closeout = (_DOCTRINE / f"{name}.md" for name in ("lead", "supervisor", "closeout"))
     lines = [
         f"run-id: {run_dir.name}", f"seat: {seat}", f"run-dir: {run_dir}",
@@ -55,12 +56,12 @@ def _block(run_dir: Path, seat: str, threshold: int, slug: str) -> str:
         if (run_dir / name).is_file():
             lines.append(f"{label}: {run_dir / name}")
     lines += [
-        f"lead-recovery: {lead}#Recovery", f"lead-delivery: {lead}#Delivery sequence",
+        f"lead-recovery: {continuity}#Recovery", f"lead-delivery: {lead}#Delivery sequence",
         f"lead-gates: {lead}#Gates and ledger", f"supervisor-handoff: {supervisor}#Handoff",
         f"closeout: {closeout}#Acceptance custody",
     ]
     if threshold >= RELAUNCH_THRESHOLD:
-        lines.append(f"relaunch-recommended: {threshold} compactions since baseline; at the next slice boundary: {lead}#Relaunch and doctrine")
+        lines.append(f"relaunch-recommended: {threshold} compactions since baseline; at the next slice boundary: {continuity}#Relaunch and doctrine")
     return "\n".join(lines)
 
 

@@ -487,7 +487,7 @@ class PromptTest(ReprimeCase):
                     prefix = f"relaunch-recommended: {threshold} compactions since baseline; at the next slice boundary: "
                     recommendation = block.splitlines()[-1]
                     self.assertTrue(recommendation.startswith(prefix), recommendation)
-                    self.assert_reference(recommendation.removeprefix(prefix), "lead.md")
+                    self.assert_reference(recommendation.removeprefix(prefix), "continuity.md")
                     self.assertEqual(
                         self.stdout.getvalue(),
                         f"compaction_reprime: prompted {SEAT} at threshold {threshold}; relaunch recommended at the next slice boundary\n",
@@ -505,7 +505,7 @@ class PromptTest(ReprimeCase):
         ):
             self.assertIn(str(pointer), block)
         pointers = dict(line.split(": ", 1) for line in block.splitlines())
-        for label, file in (("lead-recovery", "lead.md"), ("lead-delivery", "lead.md"),
+        for label, file in (("lead-recovery", "continuity.md"), ("lead-delivery", "lead.md"),
                             ("lead-gates", "lead.md"), ("supervisor-handoff", "supervisor.md"),
                             ("closeout", "closeout.md")):
             with self.subTest(label=label):
